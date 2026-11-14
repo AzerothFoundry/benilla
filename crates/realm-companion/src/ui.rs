@@ -351,6 +351,10 @@ pub fn settings_ui(
                         action = Some(Action::Close);
                     }
                 });            }
+            if let Some(error) = &skin.error {
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new(format!("界面素材未加载：{error}")).color(egui::Color32::LIGHT_RED));
+            }
             if !state.message.is_empty() {
                 ui.add_space(8.0);
                 ui.label(egui::RichText::new(&state.message).color(crate::skin::GOLD));

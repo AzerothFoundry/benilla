@@ -60,7 +60,9 @@ if diagnostic:
 name = f'RealmCompanion-{version}-windows-{args.arch}'
 args.out.mkdir(parents=True, exist_ok=True)
 archive = args.out/(name+'.zip')
-readme = f'''Realm Companion {version} — Windows {args.arch}\n\n解压后双击 Start.cmd；首次在设置中填写本机 WoW 1.12 Data 目录与自己的 Realm Agent 状态地址。\n也可将自己的 Data 目录放在程序旁，Start.cmd 会自动使用。此包不含游戏素材、账号或真实角色连接配置。\n设置入口：右键人物或按 F2，也可运行 Settings.cmd。\n配置保存在 %LOCALAPPDATA%\\AzerothFoundry\\companion\\settings.json。\n\n本包是原生 {args.arch} 可执行程序，静态链接 VC 运行库；需要支持 DX12 的显卡驱动。\nWindows 透明窗口默认使用 DX12 DirectComposition；已有 WGPU 环境变量设置会保留。\n\n验证边界：交叉编译及 PE 架构/8MB堆栈/导入检查通过，尚未在 Windows 实机验证图形与交互。\nx64 的隔离 Wine 检查仅验证命令行启动和本地 MPQ/图标读取，不能代表 Windows 桌面验收；ARM64 未运行。\nWindows 专用托盘、像素级鼠标穿透和表情语音尚未适配，不保证与 macOS 版功能一致。\n\n如启动失败，请查看程序目录的 startup.log。\n'''
+readme = f'''Realm Companion {version} — Windows {args.arch}\n\n解压后双击 Start.cmd；首次在设置中填写本机 WoW 1.12 Data 目录与自己的 Realm Agent 状态地址。\n也可将自己的 Data 目录放在程序旁，Start.cmd 会自动使用。此包不含游戏素材、账号或真实角色连接配置。\n设置入口：右键人物或按 F2，也可运行 Settings.cmd。\n配置保存在 %LOCALAPPDATA%\\AzerothFoundry\\companion\\settings.json。\n\n本包是原生 {args.arch} 可执行程序，静态链接 VC 运行库；需要支持 DX12 的显卡驱动。\nWindows 透明窗口默认使用 DX12 DirectComposition；已有 WGPU 环境变量设置会保留。\n\n验证边界：交叉编译及 PE 架构/8MB堆栈/导入检查通过，尚未在 Windows 实机验证图形与交互。\nx64 的隔离 Wine 检查仅验证命令行启动和本地 MPQ/图标读取，不能代表 Windows 桌面验收；ARM64 未运行。\nWindows 专用托盘、像素级鼠标穿透和表情语音尚未适配，不保证与 macOS 版功能一致。\n\n如启动失败，请查看程序目录的 startup.log。界面素材缺失时可运行 CheckData.cmd，独立检查 Data 目录并生成 data-check.log。\n'''
+if args.arch == 'x64':
+    readme += '\n当前验收目标为 Windows 10/11 x64；尚未完成所有系统/显卡组合的实机验收。\n'
 if diagnostic:
     readme += '\n如仍有交换链创建错误，可运行 SwapchainCheck.cmd；独立检测结果保存在 swapchain-check.log。\n'
 readme += '\nData目录应直接包含patch.MPQ、terrain.MPQ等文件；不要选到外层父目录或ZIP文件。\n'
@@ -71,6 +73,7 @@ with tempfile.TemporaryDirectory(dir=args.out) as scratch:
         z.writestr(name+'/realm-companion.exe', data)
         z.writestr(name+'/Start.cmd', start)
         z.writestr(name+'/Settings.cmd', '@echo off\r\ncall "%~dp0Start.cmd" --settings %*\r\n')
+        z.writestr(name+'/CheckData.cmd', '@echo off\r\nchcp 65001 >nul\r\nsetlocal\r\ncd /d "%~dp0"\r\nset /p "game_data=WoW Data directory: "\r\nset "game_data=%game_data:"=%"\r\n"%~dp0realm-companion.exe" --check-data "%game_data%" > "%~dp0data-check.log" 2>&1\r\ntype "%~dp0data-check.log"\r\npause\r\n')
         z.writestr(name+'/说明.txt', readme.encode('utf-8-sig'))
         z.writestr(name+'/manifest.json', json.dumps(manifest, indent=2)+'\n')
         if diagnostic:

@@ -63,11 +63,12 @@ pub struct WowSkin {
 impl WowSkin {
     /// Call once an egui context exists. No archive writes, network or game login.
     pub fn load(data_dir: &Path, ctx: &egui::Context) -> Result<Self, String> {
-        let chain = benilla_formats::Chain::open(data_dir).map_err(|e| e.to_string())?;
+        let chain = benilla_formats::Chain::open(data_dir)
+            .map_err(|e| format!("资源目录 {}：{e:#}", data_dir.display()))?;
         let texture = |name: &str| -> Result<TextureHandle, String> {
             let bytes = chain
                 .read(&format!("{name}.blp"))
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| format!("{name}.blp: {e:#}"))?;
             let decoded = benilla_blp::decode(&bytes).map_err(|e| format!("{name}: {e:?}"))?;
             let mip = decoded.mips.first().ok_or("BLP has no base level")?;
             let image = egui::ColorImage::from_rgba_unmultiplied(

@@ -9,6 +9,7 @@ mod native_wake;
 mod performance;
 mod poller;
 mod presentation;
+mod render_cleanup;
 mod skin;
 mod speech;
 mod ui;
@@ -82,6 +83,7 @@ struct UiState {
     base_size: Vec2,
     monitor_ready: bool,
     active_data_dir: String,
+    resources_ready: bool,
     recenter: bool,
     restart_requested: Arc<AtomicBool>,
     page: UiPage,
@@ -110,8 +112,12 @@ fn main() -> AppExit {
         }
     }
     let path = settings::config_path();
-    let read_only_cli =
-        std::env::args().any(|arg| matches!(arg.as_str(), "--export-app-icon" | "--help"));
+    let read_only_cli = std::env::args().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--export-app-icon" | "--check-data" | "--help"
+        )
+    });
     let loaded = if read_only_cli {
         Settings::load(&path)
     } else {
@@ -131,6 +137,21 @@ fn main() -> AppExit {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--check-data" => {
+                let Some(directory) = args.next() else {
+                    eprintln!("--check-data requires a WoW Data directory");
+                    return AppExit::error();
+                };
+                let ctx = egui::Context::default();
+                match skin::WowSkin::load(std::path::Path::new(&directory), &ctx) {
+                    Ok(_) => println!("Game UI resources loaded successfully: {directory}"),
+                    Err(error) => {
+                        eprintln!("{error}");
+                        return AppExit::error();
+                    }
+                }
+                return AppExit::Success;
+            }
             "--export-app-icon" => {
                 let Some(path) = args.next() else {
                     return AppExit::error();
@@ -179,7 +200,7 @@ fn main() -> AppExit {
                 }
             }
             "--help" => {
-                println!("realm-companion [--settings | --manage-roles] [--url FULL_STATUS_URL] [--data WOW_DATA_DIRECTORY]\nRight click / F2: settings; left drag: move. Settings persist in {}",path.display());
+                println!("realm-companion [--settings | --manage-roles] [--url FULL_STATUS_URL] [--data WOW_DATA_DIRECTORY] [--check-data DIRECTORY]\nRight click / F2: settings; left drag: move. Settings persist in {}",path.display());
                 return AppExit::Success;
             }
             _ => {
@@ -303,6 +324,7 @@ fn main() -> AppExit {
         std::env::consts::ARCH,
         window.composite_alpha_mode
     );
+    render_cleanup::install(&mut app);
     if render_enabled {
         add_companion_renderer(&mut app, data);
     } else {
@@ -352,9 +374,12 @@ fn main() -> AppExit {
     let restart_requested = Arc::new(AtomicBool::new(false));
     app.insert_resource(UiState {
         restart_requested: Arc::clone(&restart_requested),
+        resources_ready: render_enabled,
         draft: settings.clone(),
         page: if manage_roles {
             UiPage::Management
+        } else if !render_enabled {
+            UiPage::Settings
         } else if chooser {
             UiPage::Selector
         } else {
@@ -804,6 +829,7 @@ fn apply_local_actions(
 struct SkinState {
     value: Option<skin::WowSkin>,
     attempted: bool,
+    error: Option<String>,
 }
 fn load_skin(mut contexts: EguiContexts, ui: Res<UiState>, mut skin: ResMut<SkinState>) -> Result {
     if !skin.attempted {
@@ -814,7 +840,10 @@ fn load_skin(mut contexts: EguiContexts, ui: Res<UiState>, mut skin: ResMut<Skin
                 value.apply(ctx);
                 skin.value = Some(value);
             }
-            Err(e) => warn!("WoW UI resources: {e:#}"),
+            Err(e) => {
+                warn!("WoW UI resources: {e}");
+                skin.error = Some(e);
+            }
         }
     }
     Ok(())
@@ -956,6 +985,14 @@ impl UiState {
         reveal: &mut presentation::Reveal,
         interaction: &mut Interaction,
     ) -> Result<(), String> {
+        if !self.resources_ready {
+            self.open_settings(false);
+            return Err(format!("资源目录尚未成功加载：{}。请选择直接包含 patch.MPQ 等文件的 Data 目录，保存并重启后再进入角色。", self.active_data_dir));
+        }
+        if self.settings.data_dir != self.active_data_dir {
+            self.open_settings(false);
+            return Err("资源目录已修改，请重新启动后再进入角色。".into());
+        }
         let before = Settings::load(&self.path)?;
         let mut selected = before.clone();
         selected.select_connection(id)?;
@@ -1332,5 +1369,48 @@ mod page_boundary_tests {
             r#"{"schema_version":99}"#
         );
         std::fs::remove_dir_all(ui.path.parent().unwrap()).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod resource_activation_tests {
+    use super::*;
+    #[test]
+    fn unavailable_resources_keep_settings_visible_without_switching_role() {
+        let mut ui = UiState::default();
+        ui.page = UiPage::Selector;
+        ui.active_data_dir = "missing-game-data".into();
+        let poller = Poller::new(String::new());
+        let mut frame = CompanionFrame(serde_json::json!({"connected":false}));
+        let before = frame.0.clone();
+        let result = ui.activate(
+            "unused",
+            &poller,
+            &mut frame,
+            &mut presentation::Reveal::default(),
+            &mut Interaction::default(),
+        );
+        assert!(result.unwrap_err().contains("missing-game-data"));
+        assert!(ui.open && ui.page == UiPage::Settings);
+        assert_eq!(frame.0, before);
+        assert_eq!(poller.url.lock().unwrap().1, "");
+    }
+    #[test]
+    fn changed_resource_path_requires_restart_before_switching_role() {
+        let mut ui = UiState::default();
+        ui.resources_ready = true;
+        ui.active_data_dir = "old-data".into();
+        ui.settings.data_dir = "new-data".into();
+        let poller = Poller::new(String::new());
+        let result = ui.activate(
+            "unused",
+            &poller,
+            &mut CompanionFrame::default(),
+            &mut presentation::Reveal::default(),
+            &mut Interaction::default(),
+        );
+        assert!(result.unwrap_err().contains("重新启动"));
+        assert!(ui.open && ui.page == UiPage::Settings);
+        assert_eq!(poller.url.lock().unwrap().1, "");
     }
 }

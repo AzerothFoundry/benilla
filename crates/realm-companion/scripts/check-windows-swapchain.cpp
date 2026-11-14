@@ -34,8 +34,19 @@ int main() {
         IDXGISwapChain1* swap = nullptr;
         hr = factory->CreateSwapChainForComposition(queue, &desc, nullptr, &swap);
         printf("alpha=%s effect=%s flags=0x%x hr=0x%08lx\n", i == 0 ? "straight(old)" : "premultiplied(fixed)", i == 2 ? "flip_sequential" : "flip_discard", desc.Flags, (unsigned long)hr);
+        if (i == 1 && SUCCEEDED(hr)) {
+            ID3D12Resource* buffer = nullptr;
+            HRESULT acquired = swap->GetBuffer(0, __uuidof(ID3D12Resource), (void**)&buffer);
+            if (SUCCEEDED(acquired)) {
+                HRESULT held = swap->ResizeBuffers(3, 800, 600, desc.Format, desc.Flags);
+                printf("resize_with_held_buffer hr=0x%08lx (expected invalid call)\n", (unsigned long)held);
+                buffer->Release();
+                HRESULT released = swap->ResizeBuffers(3, 800, 600, desc.Format, desc.Flags);
+                printf("resize_after_release hr=0x%08lx (expected success)\n", (unsigned long)released);
+                corrected = SUCCEEDED(released);
+            }
+        }
         if (swap) swap->Release();
-        if (i == 1 && SUCCEEDED(hr)) corrected = true;
     }
     queue->Release(); device->Release(); factory->Release();
     return corrected ? 0 : 1;
