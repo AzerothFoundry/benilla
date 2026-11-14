@@ -38,7 +38,8 @@ fn setup(mut c: Commands, assets: Res<AssetServer>, ui: Res<crate::UiState>) {
         UiTargetCamera(camera),
         Node {
             position_type: PositionType::Absolute,
-            top: px(8),
+            top: percent(100.0 * 96.0 / 396.0),
+            margin: UiRect::top(px(8)),
             width: percent(100),
             justify_content: JustifyContent::Center,
             ..default()

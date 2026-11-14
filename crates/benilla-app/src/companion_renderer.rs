@@ -1,4 +1,5 @@
 //! Standalone character-pane renderer. No game connection, terrain or gameplay UI.
+pub use crate::companion_projection::CANVAS_SIZE as COMPANION_CANVAS_SIZE;
 use bevy::prelude::*;
 use std::path::PathBuf;
 

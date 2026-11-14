@@ -8,7 +8,10 @@ use std::{
 };
 
 const CONFIG_VERSION: u32 = 1;
+#[cfg(not(target_os = "windows"))]
 const DEFAULT_URL: &str = "http://192.168.3.16:18112/status?view=companion";
+#[cfg(target_os = "windows")]
+const DEFAULT_URL: &str = "http://127.0.0.1:18112/status?view=companion";
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Connection {
     pub id: String,
@@ -606,7 +609,13 @@ pub fn config_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."));
     #[cfg(target_os = "macos")]
     return home.join("Library/Application Support/AzerothFoundry/companion/settings.json");
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    return std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("AppData/Local")))
+        .unwrap_or_else(|| home.join("AppData/Local"))
+        .join("AzerothFoundry/companion/settings.json");
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     return std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".config"))

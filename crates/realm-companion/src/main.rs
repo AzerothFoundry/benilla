@@ -99,6 +99,16 @@ struct SettingsWindow;
 struct SettingsCamera;
 
 fn main() -> AppExit {
+    // The HWND DX12 swapchain is opaque; a desktop avatar needs DirectComposition.
+    #[cfg(target_os = "windows")]
+    {
+        if std::env::var_os("WGPU_BACKEND").is_none() {
+            std::env::set_var("WGPU_BACKEND", "dx12");
+        }
+        if std::env::var_os("WGPU_DX12_PRESENTATION_SYSTEM").is_none() {
+            std::env::set_var("WGPU_DX12_PRESENTATION_SYSTEM", "visual");
+        }
+    }
     let path = settings::config_path();
     let read_only_cli =
         std::env::args().any(|arg| matches!(arg.as_str(), "--export-app-icon" | "--help"));
@@ -222,7 +232,7 @@ fn main() -> AppExit {
         open = true;
         false
     };
-    let base_size = Vec2::new(233.0, 268.0);
+    let base_size = benilla_app::companion_renderer::COMPANION_CANVAS_SIZE;
     let mut window = Window {
         title: "Realm Companion".into(),
         resolution: (base_size.x as u32, base_size.y as u32).into(),
@@ -518,7 +528,8 @@ fn window_controls(
     if !ui.monitor_ready {
         if let Some(m) = monitors.iter().next() {
             let logical_height = m.physical_height as f32 / m.scale_factor as f32;
-            ui.base_size = Vec2::new(233.0, 268.0) * (logical_height / 768.0);
+            ui.base_size =
+                benilla_app::companion_renderer::COMPANION_CANVAS_SIZE * (logical_height / 768.0);
             display_aspect.0 = m.physical_width as f32 / m.physical_height as f32;
             ui.monitor_ready = true;
         }
