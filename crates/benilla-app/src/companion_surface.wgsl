@@ -13,7 +13,7 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let raw = textureSample(source, source_sampler, in.uv);
     let color = vec4<f32>(srgb_to_linear(clamp(raw.rgb, vec3<f32>(0.0), vec3<f32>(1.0))), raw.a);
 #ifdef COMPANION_PREMULTIPLIED_SURFACE
-    // Core Animation may cull alpha-zero pixels even when additive RGB is nonzero.
+    // Native composition may cull alpha-zero pixels even when additive RGB is nonzero.
     // Presentation encodes the decoded premultiplied RGB once; one alpha quantum retains it.
     let emission = max(raw.r, max(raw.g, raw.b));
     let alpha = select(color.a, 1.0 / 255.0, emission > 0.0 && color.a < 1.0 / 255.0);

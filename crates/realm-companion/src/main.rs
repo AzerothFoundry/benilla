@@ -241,7 +241,11 @@ fn main() -> AppExit {
         decorations: false,
         resizable: false,
         has_shadow: false,
-        composite_alpha_mode: bevy::window::CompositeAlphaMode::PostMultiplied,
+        composite_alpha_mode: if cfg!(target_os = "windows") {
+            bevy::window::CompositeAlphaMode::PreMultiplied
+        } else {
+            bevy::window::CompositeAlphaMode::PostMultiplied
+        },
         window_level: if settings.always_on_top {
             WindowLevel::AlwaysOnTop
         } else {
@@ -292,6 +296,12 @@ fn main() -> AppExit {
                 close_when_requested: false,
                 ..default()
             }),
+    );
+    info!(
+        "Realm Companion {} target={} surface_alpha={:?}",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::ARCH,
+        window.composite_alpha_mode
     );
     if render_enabled {
         add_companion_renderer(&mut app, data);
@@ -804,7 +814,7 @@ fn load_skin(mut contexts: EguiContexts, ui: Res<UiState>, mut skin: ResMut<Skin
                 value.apply(ctx);
                 skin.value = Some(value);
             }
-            Err(e) => warn!("WoW UI resources: {e}"),
+            Err(e) => warn!("WoW UI resources: {e:#}"),
         }
     }
     Ok(())

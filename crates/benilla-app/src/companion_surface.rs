@@ -127,7 +127,7 @@ fn init(
                 vertex: fullscreen.to_vertex_state(),
                 fragment: Some(FragmentState {
                     shader: shader.clone(),
-                    shader_defs: if cfg!(target_os = "macos") {
+                    shader_defs: if cfg!(any(target_os = "macos", target_os = "windows")) {
                         vec!["COMPANION_PREMULTIPLIED_SURFACE".into()]
                     } else {
                         vec![]
