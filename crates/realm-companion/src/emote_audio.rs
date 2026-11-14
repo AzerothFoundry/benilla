@@ -2,18 +2,26 @@
 use benilla_app::companion_renderer::CompanionLocalGesture;
 use benilla_formats::{Chain, EmoteSoundCatalog, SoundKitCatalog};
 use bevy::prelude::*;
-use std::{
-    path::PathBuf,
-    process::{Child, Command, Stdio},
-};
+#[cfg(target_os = "macos")]
+use std::process::{Command, Stdio};
+use std::{path::PathBuf, process::Child};
+#[cfg(target_os = "windows")]
+mod windows_playback;
 #[derive(Resource, Default)]
 struct Audio {
     data: Option<(Chain, EmoteSoundCatalog, SoundKitCatalog)>,
     seen: u64,
     child: Option<Child>,
+    #[cfg(target_os = "windows")]
+    windows_active: bool,
 }
 impl Audio {
     fn stop(&mut self) {
+        #[cfg(target_os = "windows")]
+        if self.windows_active {
+            windows_playback::stop();
+            self.windows_active = false;
+        }
         if let Some(mut c) = self.child.take() {
             let _ = c.kill();
             let _ = c.wait();
@@ -74,7 +82,7 @@ fn update(
     ui: Res<crate::UiState>,
     frame: Res<crate::CompanionFrame>,
 ) {
-    if !ui.settings.play_emote_sounds || !interaction.dancing || !gesture.active {
+    if !ui.preview_settings().play_emote_sounds || !interaction.dancing || !gesture.active {
         audio.stop();
         return;
     }
@@ -125,6 +133,14 @@ fn update(
     if !matches!(ext.as_str(), "wav" | "mp3" | "ogg") {
         return;
     }
+    #[cfg(target_os = "windows")]
+    let (bytes, ext) = match windows_playback::pcm_wave(bytes) {
+        Ok(bytes) => (bytes, "wav".to_owned()),
+        Err(error) => {
+            warn!("companion voice decode: {path}: {error}");
+            return;
+        }
+    };
     let cache = ui
         .path
         .parent()
@@ -136,6 +152,18 @@ fn update(
     let output: PathBuf = cache.join(format!("{}-{}.{}", std::process::id(), kit.id, ext));
     if std::fs::write(&output, bytes).is_err() {
         return;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        audio.windows_active = windows_playback::play(&output);
+        if audio.windows_active {
+            info!(
+                "companion emote voice: animation={animation} race={race} sex={sex} file={}",
+                output.display()
+            );
+        } else {
+            warn!("Windows voice playback failed: {}", output.display());
+        }
     }
     #[cfg(target_os = "macos")]
     {
@@ -185,6 +213,12 @@ mod data_tests {
             if chain.contains(path) {
                 let bytes = chain.read(path).unwrap();
                 assert!(!bytes.is_empty());
+                #[cfg(target_os = "windows")]
+                {
+                    let wave = windows_playback::pcm_wave(bytes).unwrap();
+                    assert!(wave.len() > 44, "empty decoded voice: {path}");
+                    assert!(wave[44..].iter().any(|&b| b != 0), "silent voice: {path}");
+                }
             }
         }
     }

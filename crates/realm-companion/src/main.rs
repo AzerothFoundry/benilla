@@ -10,6 +10,7 @@ mod performance;
 mod poller;
 mod presentation;
 mod render_cleanup;
+mod render_output;
 mod skin;
 mod speech;
 mod ui;
@@ -325,6 +326,7 @@ fn main() -> AppExit {
         window.composite_alpha_mode
     );
     render_cleanup::install(&mut app);
+    render_output::install(&mut app);
     if render_enabled {
         add_companion_renderer(&mut app, data);
     } else {
