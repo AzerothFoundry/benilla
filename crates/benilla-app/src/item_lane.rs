@@ -383,7 +383,9 @@ fn fire_bags(vm: &mut RunVm, bags: &[BagEvent]) {
         }
         on_vm(vm, |script| match event {
             BagEvent::Raise(Some(n)) | BagEvent::Update(n) => {
-                script.fire_event("BAG_UPDATE", vec![ScriptValue::Int(n)]);
+                if !script.defer_login_bag_update(n) {
+                    script.fire_event("BAG_UPDATE", vec![ScriptValue::Int(n)]);
+                }
             }
             BagEvent::Raise(None) => {}
             BagEvent::Closed(n) => script.fire_event("BAG_CLOSED", vec![ScriptValue::Int(n)]),
@@ -574,6 +576,44 @@ mod tests {
             .non_send_resource::<UiScript>()
             .run("CloseTradeSkill() CloseCraft() HEARD = {}")
             .unwrap();
+        assert_eq!(
+            heard(&mut app, ItemNotice::StackCount { guid: 1, entry: 2 }),
+            ["BAG_UPDATE"]
+        );
+    }
+    #[test]
+    fn initial_bag_watchers_wait_for_login_without_losing_the_backpack_update() {
+        let mut app = open_windows();
+        {
+            let mut script = app.world_mut().non_send_resource_mut::<UiScript>();
+            script
+                .run(
+                    "INITIAL = {} local ready = false local f = CreateFrame('Frame') \
+                f:RegisterEvent('PLAYER_LOGIN') f:RegisterEvent('BAG_UPDATE') \
+                f:SetScript('OnEvent', function() if event == 'PLAYER_LOGIN' then ready = true \
+                else assert(ready, 'bag before login') end table.insert(INITIAL, event) end)",
+                )
+                .unwrap();
+            script.arm_player_login();
+        }
+        heard(&mut app, ItemNotice::StackCount { guid: 1, entry: 2 });
+        heard(&mut app, ItemNotice::StackCount { guid: 1, entry: 2 });
+        let mut script = app.world_mut().non_send_resource_mut::<UiScript>();
+        assert!(script.errors().is_empty());
+        assert_eq!(
+            script.eval::<usize>("return table.getn(INITIAL)").unwrap(),
+            0
+        );
+        script.fire_world_enter();
+        assert_eq!(
+            script.eval::<Vec<String>>("return INITIAL").unwrap(),
+            ["PLAYER_LOGIN", "BAG_UPDATE"]
+        );
+        assert!(script.errors().is_empty());
+        script
+            .run("CloseTradeSkill() CloseCraft() HEARD = {}")
+            .unwrap();
+        drop(script);
         assert_eq!(
             heard(&mut app, ItemNotice::StackCount { guid: 1, entry: 2 }),
             ["BAG_UPDATE"]
