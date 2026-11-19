@@ -24,7 +24,7 @@ fn route_quit_through_window_close() {}
 fn route_quit_through_window_close(_main_thread: bevy::ecs::system::NonSendMarker) {
     use objc2::sel;
     use objc2_app_kit::NSApplication;
-    use objc2_foundation::MainThreadMarker;
+    use objc2_foundation::{MainThreadMarker, NSString};
 
     let Some(mtm) = MainThreadMarker::new() else {
         return;
@@ -43,7 +43,14 @@ fn route_quit_through_window_close(_main_thread: bevy::ecs::system::NonSendMarke
                 continue;
             };
             for entry in submenu.itemArray().iter() {
-                if entry.action() != Some(sel!(terminate:)) {
+                let action = entry.action();
+                if action == Some(sel!(terminate:))
+                    || action == Some(sel!(hide:))
+                    || action == Some(sel!(hideOtherApplications:))
+                {
+                    entry.setKeyEquivalent(&NSString::from_str(""));
+                }
+                if action != Some(sel!(terminate:)) {
                     continue;
                 }
                 entry.setTarget(None); // nil: down the responder chain to the key window
@@ -61,6 +68,6 @@ fn route_quit_through_window_close(_main_thread: bevy::ecs::system::NonSendMarke
              and lose this session's settings"
         );
     } else {
-        info!("mac_quit: Cmd+Q routed through the window close ({rerouted} item(s))");
+        info!("mac_quit: Command shortcuts released; Quit menu routed through the window close ({rerouted} item(s))");
     }
 }

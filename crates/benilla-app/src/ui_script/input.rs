@@ -342,7 +342,7 @@ pub(super) fn feed_ui_input(
             // The record's modifiers, as its kind handler left the mask (`0x423d06`), so a
             // click's `IsShiftKeyDown` sees its own state.
             let mods = r.mods;
-            script.set_modifiers(mods.shift, mods.ctrl, mods.alt);
+            script.set_modifiers(mods.shift, mods.game_binding().ctrl, mods.alt);
             script.set_alt_down(mods.alt);
             let at = ui_point(r.at);
             // The cursor an arm the record's walk or binding makes picks at: the last mouse event's
@@ -511,7 +511,7 @@ pub(super) fn feed_ui_input(
         script.set_click_press(ClickPress::default());
         // The modifiers as the frame's records leave them, which the tick's scripts read, and the
         // keyboard's owner as they leave it, which the frame's later readers take.
-        script.set_modifiers(plane.shift, plane.ctrl, plane.alt);
+        script.set_modifiers(plane.shift, plane.game_binding().ctrl, plane.alt);
         script.set_alt_down(plane.alt);
         capture.typing = script.has_keyboard_focus() || egui_keyboard;
         capture.arrows_fall_through =
