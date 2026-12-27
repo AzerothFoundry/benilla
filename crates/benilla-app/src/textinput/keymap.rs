@@ -20,6 +20,22 @@ pub(crate) struct Mods {
     pub(crate) sup: bool,
 }
 
+impl Mods {
+    /// Vanilla binding names support Ctrl, Alt and Shift. Use the existing Ctrl
+    /// bindings for Command on Mac, keeping raw modifiers for text editing.
+    pub(crate) fn game_binding(self) -> Self {
+        if cfg!(target_os = "macos") && self.sup {
+            Self {
+                ctrl: true,
+                sup: false,
+                ..self
+            }
+        } else {
+            self
+        }
+    }
+}
+
 /// What a keypress means for the focused box.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Chord {

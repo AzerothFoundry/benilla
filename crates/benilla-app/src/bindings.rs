@@ -612,6 +612,7 @@ pub(crate) fn notch_travel(x: f32, y: f32, shift: bool) -> f32 {
 /// The chord a wheel notch runs: the modifiers its record holds and the direction (`0x4b6aa0`
 /// names it from the event). `None` while Super is held, where the notch runs no binding.
 fn wheel_chord(mods: Mods, up: bool) -> Option<Chord> {
+    let mods = mods.game_binding();
     if mods.sup {
         return None;
     }
@@ -831,7 +832,7 @@ fn key_leg(
         ctrl,
         alt,
         sup,
-    } = mods;
+    } = mods.game_binding();
     let dev_plane = dev_plane(mods);
     let key = chord::normalize_key(ev.key_code);
     match ev.state {
@@ -938,6 +939,7 @@ fn button_leg(
     mods: Mods,
     reach: PointerTarget,
 ) {
+    let mods = mods.game_binding();
     if !BIND_BUTTONS.contains(&button) {
         return;
     }
@@ -2169,12 +2171,18 @@ mod tests {
         app.update();
         assert_eq!(lua_count(&app, "STABS"), 1);
         assert_eq!(lua_count(&app, "TABS"), 1);
-        // The Super deviation: a Super-held press runs no binding, not even its bare key's.
         let mut app = harness();
         press_key(&mut app, KeyCode::SuperLeft);
-        press_key(&mut app, KeyCode::KeyZ);
+        press_key(&mut app, KeyCode::Digit1);
         app.update();
-        assert!(!state(&app).fired(Input::ToggleSheath));
+        assert_eq!(
+            lua_str(&app, "PET1"),
+            if cfg!(target_os = "macos") {
+                "down"
+            } else {
+                ""
+            }
+        );
     }
 
     /// What the layout names `k`, as `layout::record_layout_names` records it from the key's own
