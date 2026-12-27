@@ -61,6 +61,20 @@ impl super::UiScript {
         self.model_mut().player_login_armed = true;
     }
 
+    /// Hold initial item-watcher notifications until the armed PLAYER_LOGIN has run.
+    /// The world-enter bag sweep replays them, including backpack/keyring numbers that its
+    /// held-container scan does not cover. Inventory and locks are still updated immediately.
+    pub fn defer_login_bag_update(&mut self, bag: i64) -> bool {
+        let mut model = self.model_mut();
+        if !model.player_login_armed {
+            return false;
+        }
+        if !model.login_bag_updates.contains(&bag) {
+            model.login_bag_updates.push(bag);
+        }
+        true
+    }
+
     /// The bag watchers' set-up in the world-enter cascade (`0x4f8cc0`): the bag cache zeroed,
     /// then rescanned (`0x4f8da6` → `0x4f91a0`), so each of bags 1 to 10 the player holds fires
     /// `BAG_UPDATE` with its number, in order (`0x4f9343`); the backpack, the bank and the keyring
@@ -70,7 +84,12 @@ impl super::UiScript {
             let model = self.model_ref();
             super::held::held_bags(&self.lua, &model)
         };
+        let mut deferred = std::mem::take(&mut self.model_mut().login_bag_updates);
         for n in held {
+            self.fire_event("BAG_UPDATE", vec![super::ScriptValue::Int(n)]);
+            deferred.retain(|bag| *bag != n);
+        }
+        for n in deferred {
             self.fire_event("BAG_UPDATE", vec![super::ScriptValue::Int(n)]);
         }
     }

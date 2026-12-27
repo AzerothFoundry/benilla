@@ -16,6 +16,13 @@ pub const HIGH_MO_TRANSPORT: u16 = 0x1FC0;
 /// `HIGHGUID_TRANSPORT` (`ObjectGuid.h:72`): an elevator, gameobject type 11.
 pub const HIGH_TRANSPORT: u16 = 0xF120;
 
+/// The 1.12 transport families: elevators use 0x6000 and ships/zeppelins 0x8000.
+/// Modern vmangos uses these too (upstream 46be0e8f and 6bb135cd); the older
+/// server tags above remain accepted for existing realms.
+pub const HIGH_RETAIL_TRANSPORT: u16 = 0x6000;
+/// The 1.12 moving-transport family, whose template entry is its low 32 bits.
+pub const HIGH_RETAIL_MO_TRANSPORT: u16 = 0x8000;
+
 /// The high 16 bits, the object-family tag (`GetHigh`).
 pub fn high(guid: u64) -> u16 {
     ((guid >> 48) & 0xFFFF) as u16
@@ -49,7 +56,10 @@ pub fn is_item(guid: u64) -> bool {
 
 /// Either transport family: a boat or zeppelin, or an elevator.
 pub fn is_transport(guid: u64) -> bool {
-    matches!(high(guid), HIGH_MO_TRANSPORT | HIGH_TRANSPORT)
+    matches!(
+        high(guid),
+        HIGH_MO_TRANSPORT | HIGH_TRANSPORT | HIGH_RETAIL_MO_TRANSPORT | HIGH_RETAIL_TRANSPORT
+    )
 }
 
 pub fn is_gameobject(guid: u64) -> bool {
@@ -58,8 +68,8 @@ pub fn is_gameobject(guid: u64) -> bool {
 
 /// Whether an update packet's first pass handles this guid: its top four bits are 6 or 8
 /// (`0x4660d8`-`0x4660f1`, the out-of-range list's `0x465f10`-`0x465f28`). The header byte runs
-/// that pass ahead of every other block (`0x46520e`); vmangos's high words (`ObjectGuid.h:68-77`)
-/// never carry either nibble.
+/// that pass ahead of every other block (`0x46520e`). Older vmangos transport tags
+/// do not carry either nibble; the updated 0x6000/0x8000 tags do.
 pub fn first_pass(guid: u64) -> bool {
     matches!(guid >> 60, 6 | 8)
 }
@@ -70,8 +80,10 @@ pub fn first_pass(guid: u64) -> bool {
 /// for pets although `HasEntry` is true: their slot holds the pet number.
 pub fn entry(guid: u64) -> Option<u32> {
     match high(guid) {
-        HIGH_MO_TRANSPORT => Some((guid & 0xFFFF_FFFF) as u32),
-        HIGH_UNIT | HIGH_GAMEOBJECT | HIGH_TRANSPORT => Some(((guid >> 24) & 0xFF_FFFF) as u32),
+        HIGH_MO_TRANSPORT | HIGH_RETAIL_MO_TRANSPORT => Some((guid & 0xFFFF_FFFF) as u32),
+        HIGH_UNIT | HIGH_GAMEOBJECT | HIGH_TRANSPORT | HIGH_RETAIL_TRANSPORT => {
+            Some(((guid >> 24) & 0xFF_FFFF) as u32)
+        }
         _ => None,
     }
 }
@@ -166,5 +178,31 @@ mod tests {
         assert!(!is_transport(compose(HIGH_UNIT, 69, 1)));
         assert!(!is_transport(compose(HIGH_GAMEOBJECT, 1, 1)));
         assert!(!is_transport(0));
+    }
+    /// The transport family gates GO template lookup and local deck attachment.
+    /// Preserve each server layout: a ship's entry spans the low 32 bits, while
+    /// an elevator has an entry slot and a separate spawn counter.
+    #[test]
+    fn original_and_updated_transport_guids_keep_their_distinct_template_layouts() {
+        for family in [HIGH_MO_TRANSPORT, HIGH_RETAIL_MO_TRANSPORT] {
+            let boat = compose(family, 0, 176_495);
+            assert!(is_transport(boat));
+            assert_eq!(entry(boat), Some(176_495));
+            assert_eq!(first_pass(boat), family == HIGH_RETAIL_MO_TRANSPORT);
+            assert!(!is_creature_or_pet(boat));
+            assert!(!is_item(boat));
+        }
+        for family in [HIGH_TRANSPORT, HIGH_RETAIL_TRANSPORT] {
+            let elevator = compose(family, 194_675, 0xabcdef);
+            assert!(is_transport(elevator));
+            assert_eq!(entry(elevator), Some(194_675));
+            assert_eq!(first_pass(elevator), family == HIGH_RETAIL_TRANSPORT);
+        }
+        // First-pass classification is a nibble test, but does not establish a
+        // known transport GUID family or a valid template-entry layout.
+        let unknown = compose(0x6001, 7, 9);
+        assert!(first_pass(unknown));
+        assert!(!is_transport(unknown));
+        assert_eq!(entry(unknown), None);
     }
 }

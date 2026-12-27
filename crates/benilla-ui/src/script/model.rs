@@ -504,6 +504,8 @@ pub(crate) struct Model {
     /// `PLAYER_LOGIN`'s one-shot, the reference's `[0xb4e260]`: armed by the UI load, spent by
     /// the next world-enter cascade ([`super::UiScript::fire_world_enter`]).
     pub(crate) player_login_armed: bool,
+    /// Initial item watcher notifications replayed after PLAYER_LOGIN, coalesced by bag.
+    pub(crate) login_bag_updates: Vec<i64>,
     /// The player's private honor fields; before the first push the six self getters read zeros.
     pub(crate) honor: Option<pvp::HonorState>,
     /// The last `MSG_INSPECT_HONOR_STATS` reply; its presence is `HasInspectHonorData`'s answer.
@@ -1486,6 +1488,7 @@ impl Model {
             default_language: None,
             glue: Default::default(),
             player_login_armed: false,
+            login_bag_updates: Vec::new(),
             honor: None,
             inspect_honor: None,
             inspect_honor_pending: false,

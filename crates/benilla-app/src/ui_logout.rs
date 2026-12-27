@@ -81,6 +81,19 @@ pub(crate) struct LogoutState {
 }
 
 impl LogoutState {
+    /// A confirmed logout ends the process rather than rebuilding the character screen.
+    pub(crate) fn quitting(&self) -> bool {
+        self.quitting
+    }
+
+    #[cfg(test)]
+    pub(crate) fn quitting_for_test() -> Self {
+        Self {
+            quitting: true,
+            ..Default::default()
+        }
+    }
+
     /// The pending byte, as `0x5ab0d0` returns it.
     pub(crate) fn pending(&self) -> bool {
         self.pending

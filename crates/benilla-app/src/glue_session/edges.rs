@@ -35,12 +35,17 @@ pub(crate) fn session_edges(
 /// A confirmed `/logout`: back to select, the pick cleared so the next roster is shown.
 fn back_on_logout(
     mut msgs: MessageReader<LoggedOutMessage>,
+    logout: Option<Res<crate::ui_logout::LogoutState>>,
     mut roster: ResMut<Roster>,
     mut next: ResMut<NextState<ClientState>>,
 ) {
     if msgs.read().next().is_some() {
         roster.pending_pick = None;
-        next.set(ClientState::CharSelect);
+        // Quit already posts AppExit on this confirmation. macOS can run another Main pass;
+        // queuing CharSelect would save the UI twice and build a new scene during shutdown.
+        if !logout.is_some_and(|state| state.quitting()) {
+            next.set(ClientState::CharSelect);
+        }
     }
 }
 
@@ -109,6 +114,36 @@ mod tests {
 
     use crate::glue_session::roster::test_character as character;
     use crate::net::{CharListMessage, CharPick};
+
+    #[test]
+    fn quitting_never_queues_the_character_scene_on_an_extra_main_pass() {
+        for quitting in [false, true] {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+                .insert_state(ClientState::InWorld)
+                .init_resource::<Roster>()
+                .add_message::<LoggedOutMessage>()
+                .add_systems(Update, back_on_logout);
+            if quitting {
+                app.insert_resource(crate::ui_logout::LogoutState::quitting_for_test());
+            } else {
+                app.init_resource::<crate::ui_logout::LogoutState>();
+            }
+            app.world_mut().resource_mut::<Roster>().pending_pick = Some(7);
+            app.world_mut().write_message(LoggedOutMessage);
+            app.update();
+            app.update(); // The extra macOS pass must not enter and rebuild the select scene.
+            assert_eq!(
+                *app.world().resource::<State<ClientState>>().get(),
+                if quitting {
+                    ClientState::InWorld
+                } else {
+                    ClientState::CharSelect
+                }
+            );
+            assert!(app.world().resource::<Roster>().pending_pick.is_none());
+        }
+    }
 
     /// A socket dying mid-entry (a displacement kick) drains `Connected` and `Disconnected` in one
     /// frame; the ordering alone makes the disconnect win.
