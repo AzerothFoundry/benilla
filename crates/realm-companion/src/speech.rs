@@ -1,6 +1,7 @@
 //! Cosmetic dialogue on the primary pet window; no chat packets or pointer targets.
 use benilla_app::companion_renderer::CompanionLocalGesture;
 use bevy::prelude::*;
+use bevy::{camera::CameraOutputMode, render::render_resource::BlendState};
 #[derive(Component)]
 struct Bubble;
 #[derive(Component)]
@@ -20,6 +21,10 @@ fn setup(mut c: Commands, assets: Res<AssetServer>, ui: Res<crate::UiState>) {
                 order: 100,
                 is_active: false,
                 clear_color: ClearColorConfig::None,
+                output_mode: CameraOutputMode::Write {
+                    blend_state: Some(BlendState::REPLACE),
+                    clear_color: ClearColorConfig::None,
+                },
                 ..default()
             },
         ))
