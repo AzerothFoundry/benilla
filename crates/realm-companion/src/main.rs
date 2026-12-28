@@ -10,6 +10,7 @@ mod performance;
 mod poller;
 mod presentation;
 mod render_cleanup;
+mod render_output;
 mod skin;
 mod speech;
 mod ui;
@@ -325,6 +326,7 @@ fn main() -> AppExit {
         window.composite_alpha_mode
     );
     render_cleanup::install(&mut app);
+    render_output::install(&mut app);
     if render_enabled {
         add_companion_renderer(&mut app, data);
     } else {
@@ -1377,9 +1379,11 @@ mod resource_activation_tests {
     use super::*;
     #[test]
     fn unavailable_resources_keep_settings_visible_without_switching_role() {
-        let mut ui = UiState::default();
-        ui.page = UiPage::Selector;
-        ui.active_data_dir = "missing-game-data".into();
+        let mut ui = UiState {
+            page: UiPage::Selector,
+            active_data_dir: "missing-game-data".into(),
+            ..default()
+        };
         let poller = Poller::new(String::new());
         let mut frame = CompanionFrame(serde_json::json!({"connected":false}));
         let before = frame.0.clone();
@@ -1397,9 +1401,11 @@ mod resource_activation_tests {
     }
     #[test]
     fn changed_resource_path_requires_restart_before_switching_role() {
-        let mut ui = UiState::default();
-        ui.resources_ready = true;
-        ui.active_data_dir = "old-data".into();
+        let mut ui = UiState {
+            resources_ready: true,
+            active_data_dir: "old-data".into(),
+            ..default()
+        };
         ui.settings.data_dir = "new-data".into();
         let poller = Poller::new(String::new());
         let result = ui.activate(

@@ -1,6 +1,6 @@
 [package]
 name = "realm-companion"
-version = "0.4.17"
+version = "0.4.18"
 edition.workspace = true
 license.workspace = true
 
@@ -28,3 +28,6 @@ objc2-foundation = {version="0.2",features=["NSArray","NSTimer","NSDate","block2
 
 [target.'cfg(target_os = "macos")'.dependencies.block2]
 version = "0.5"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+kira = { version = "0.12", default-features = false, features = ["mp3", "wav", "pcm", "adpcm", "ogg", "vorbis"] }

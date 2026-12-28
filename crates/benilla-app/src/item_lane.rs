@@ -613,7 +613,6 @@ mod tests {
         script
             .run("CloseTradeSkill() CloseCraft() HEARD = {}")
             .unwrap();
-        drop(script);
         assert_eq!(
             heard(&mut app, ItemNotice::StackCount { guid: 1, entry: 2 }),
             ["BAG_UPDATE"]

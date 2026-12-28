@@ -22,7 +22,9 @@ pub(crate) struct SessionEdges;
 pub(crate) fn session_edges(
 ) -> bevy::ecs::schedule::ScheduleConfigs<bevy::ecs::system::ScheduleSystem> {
     (
-        back_on_logout,
+        // The logout-complete handler in UiDrain reads the quit latch (0x5aaecf)
+        // and clears pending. Check its retained decision before queuing select.
+        back_on_logout.after(crate::ui_script::UiDrain),
         enter_on_connected,
         back_on_login_refused,
         apply_roster_policy,
