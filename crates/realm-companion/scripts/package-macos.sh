@@ -50,5 +50,15 @@ else
   iconutil -c icns "$icon_work" -o "$out/Contents/Resources/RealmCompanion.icns"
   test -s "$out/Contents/Resources/RealmCompanion.icns"
 fi
+if [[ "${COMPANION_EMBED_CACHE:-0}" == 1 ]]; then
+  status="$("$build_dir/release/realm-companion" --cache-status)"
+  data="$(printf '%s\n' "$status" | tail -1)"
+  dest="$out/Contents/Resources/Data"
+  mkdir "$dest"
+  for name in dbc fonts interface misc model sound speech terrain texture wmo; do
+    cp "$data/$name.MPQ" "$dest/"
+  done
+  "$build_dir/release/realm-companion" --check-data "$dest"
+fi
 codesign --force --deep --sign - "$out"
 printf '%s\n' "$out"

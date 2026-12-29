@@ -304,6 +304,25 @@ pub(crate) struct CacheUi {
     pub(crate) confirm_clear: bool,
 }
 impl CacheUi {
+    pub(crate) fn runtime(config: &Path, source: &str) -> Self {
+        let mut state = Self::open(config, source);
+        if cfg!(target_os = "macos") && state.mounted.is_none() {
+            let bundled = std::env::current_exe().ok().and_then(|exe| {
+                let contents = exe.parent()?.parent()?;
+                Some(contents.join("Resources/Data"))
+            });
+            if let Some(data) = bundled.filter(|d| d.is_dir()) {
+                if (source.is_empty() || Chain::open(Path::new(source)).is_err())
+                    && Chain::open(&data).is_ok()
+                {
+                    state.mounted = Some(data.to_string_lossy().into_owned());
+                    state.status = "正在使用应用内置素材".into();
+                }
+            }
+        }
+        state
+    }
+
     pub(crate) fn open(config: &Path, source: &str) -> Self {
         let mut state = Self {
             root: root(config),

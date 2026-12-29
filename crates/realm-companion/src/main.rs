@@ -170,7 +170,7 @@ fn main() -> AppExit {
                 };
                 if let Err(e) = icon::export(
                     std::path::Path::new(
-                        cache::CacheUi::open(&path, &settings.data_dir)
+                        cache::CacheUi::runtime(&path, &settings.data_dir)
                             .mounted
                             .as_deref()
                             .unwrap_or(&settings.data_dir),
@@ -259,7 +259,7 @@ fn main() -> AppExit {
     };
     let cached = settings.load_cached_appearance(&path).ok().flatten();
     let cached_names = connection_names(&settings, &path);
-    let cache = cache::CacheUi::open(&path, &settings.data_dir);
+    let cache = cache::CacheUi::runtime(&path, &settings.data_dir);
     let resolved = cache
         .mounted
         .as_deref()

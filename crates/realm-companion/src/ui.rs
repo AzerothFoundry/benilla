@@ -482,6 +482,8 @@ fn cache_controls(ui: &mut egui::Ui, skin: &Option<crate::skin::WowSkin>, state:
         if button(ui, skin, "取消操作").clicked() {
             cache.cancel();
         }
+    } else if !changed && state.settings.data_dir.is_empty() && cache.mounted.is_some() {
+        ui.small("无需设置游戏目录。若要改用自己的资源，请填写目录并保存后重启。");
     } else if changed || state.settings.data_dir.trim().is_empty() {
         ui.small("请先填写并保存原游戏 Data 目录。");
     } else if cache.confirm_clear {
