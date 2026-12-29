@@ -52,10 +52,10 @@ The desktop entry uses synchronous rendering to avoid a measured shutdown wait i
 ## macOS bundle
 
 ```sh
-crates/realm-companion/scripts/package-macos.sh '/path/to/Realm Companion.app'
+crates/realm-companion/scripts/package-dmg.sh '/path/to/Realm Companion.dmg'
 ```
 
-The bundle contains the program. Local packaging may include the operator's generated application icon; runtime models and UI assets still come from the local game install. The runtime log is `~/Library/Application Support/AzerothFoundry/companion/run/app.log`. Linux/Windows have not been runtime-verified.
+The disk image contains the app and an Applications shortcut. Set `COMPANION_ICON_PNG` or use the locally generated icon. Packaging requires an icon. Runtime models and UI assets load from the user's local cache or game install. Use `package-macos.sh` for an app bundle alone. The runtime log is `~/Library/Application Support/AzerothFoundry/companion/run/app.log`. Linux/Windows have not been runtime-verified.
 
 ## Visual-effect preferences
 

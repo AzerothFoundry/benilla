@@ -30,13 +30,17 @@ cat > "$out/Contents/Info.plist" <<'PLIST'
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-# Local-only icon derived from the operator's install; CI without game data omits it.
+# Use the operator’s local icon or an explicit packaging asset.
 icon_png="${COMPANION_ICON_PNG:-$HOME/Library/Application Support/AzerothFoundry/companion/generated/wow-app-icon.png}"
-if [[ -z "${COMPANION_ICON_PNG:-}" ]]; then
-  "$build_dir/release/realm-companion" --export-app-icon "$icon_png" || true
+if [[ -z "${COMPANION_ICON_PNG:-}" && ! -s "$icon_png" ]]; then
+  "$build_dir/release/realm-companion" --export-app-icon "$icon_png"
 fi
-if [[ -f "$icon_png" ]]; then
+if [[ ! -s "$icon_png" ]]; then
+  echo "Missing application icon. Set COMPANION_ICON_PNG to a readable PNG." >&2
+  exit 1
+else
   icon_work="$(mktemp -d)/RealmCompanion.iconset"
+  trap 'rm -rf "$(dirname "$icon_work")"' EXIT
   mkdir -p "$icon_work"
   for size in 16 32 128 256 512; do
     sips -z "$size" "$size" "$icon_png" --out "$icon_work/icon_${size}x${size}.png" >/dev/null
@@ -44,7 +48,7 @@ if [[ -f "$icon_png" ]]; then
     sips -z "$double" "$double" "$icon_png" --out "$icon_work/icon_${size}x${size}@2x.png" >/dev/null
   done
   iconutil -c icns "$icon_work" -o "$out/Contents/Resources/RealmCompanion.icns"
-  rm -rf "$(dirname "$icon_work")"
+  test -s "$out/Contents/Resources/RealmCompanion.icns"
 fi
 codesign --force --deep --sign - "$out"
 printf '%s\n' "$out"
