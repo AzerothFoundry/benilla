@@ -9,6 +9,14 @@ cargo run --release -p realm-companion -- --data /path/to/WoW/Data \
 
 On macOS use the menu-bar icon: the class icon → **设置…** or **选择角色…**. Right-click/F2 also opens settings. Left-drag moves the avatar. Settings is an independent window centered on the active desktop; there is no settings button drawn over the avatar. Multiple instances are supported, and each exits through its own menu or selection-page Exit action.
 
+## Local resource cache
+
+Save the original Data directory in settings, then choose **精简**. Restart after extraction to use the cache. Keep the configured path unchanged even if the game is offline. This caches local assets including mounts, equipment, models and audio. Live status still requires a connection.
+
+Each configuration owns a sibling directory such as `settings.resources-v1`. Extraction checks the new archives against the source before switching generations. Retry with the original Data directory available if extraction fails. To return to the game files, reconnect the original directory, clear the cache in settings and restart. Old files are reclaimed once readers exit. Rebuild after changing game patches.
+
+For the current saved configuration use `realm-companion --cache-build`, `--cache-status` or `--cache-clear`. Status returns a nonzero exit code when no usable cache is mounted. The generated archives stay on the local machine.
+
 ## Connections and startup
 
 Adding a connection requires only a URL. Character names are read from status in the background and saved automatically; until known, the host/port is shown. Settings allows adding, editing URLs, removing, selecting, and saving connections. With one connection, startup connects directly. With multiple connections, startup opens character selection, remembers the last highlighted character, and waits for a double-click or **进入角色**. Existing windows keep their own connection when another window changes the shared last selection. Deleting an entry does not terminate a different window already using it.

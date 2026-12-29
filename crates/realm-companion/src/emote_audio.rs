@@ -39,7 +39,7 @@ pub fn install(app: &mut App) {
         .add_systems(Update, update);
 }
 fn load(mut audio: ResMut<Audio>, ui: Res<crate::UiState>) {
-    if let Ok(mut chain) = Chain::open(std::path::Path::new(&ui.active_data_dir)) {
+    if let Ok(mut chain) = Chain::open(std::path::Path::new(ui.asset_dir())) {
         if let (Ok(emotes), Ok(kits)) = (
             benilla_formats::load_emote_sound_catalog(&mut chain),
             benilla_formats::load_sound_kit_catalog(&mut chain),

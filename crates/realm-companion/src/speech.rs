@@ -29,7 +29,7 @@ fn setup(mut c: Commands, assets: Res<AssetServer>, ui: Res<crate::UiState>) {
             },
         ))
         .id();
-    let font = benilla_formats::Chain::open(std::path::Path::new(&ui.active_data_dir))
+    let font = benilla_formats::Chain::open(std::path::Path::new(ui.asset_dir()))
         .ok()
         .and_then(|chain| {
             ["Fonts/FZLBJW.TTF", "Fonts/FZXHJW.TTF", "Fonts/ARIALN.TTF"]

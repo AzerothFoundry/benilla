@@ -75,9 +75,8 @@ pub fn decrypt_block(data: &mut [u32], mut key: u32) {
     }
 }
 
-/// The inverse of [`decrypt_block`], for tests that build the encrypted tables an archive stores.
-#[cfg(test)]
-pub(crate) fn encrypt_block(data: &mut [u32], mut key: u32) {
+/// The inverse of [`decrypt_block`], for building the encrypted tables an archive stores.
+pub fn encrypt_block(data: &mut [u32], mut key: u32) {
     let mut seed: u32 = 0xEEEE_EEEE;
     for v in data.iter_mut() {
         seed = seed.wrapping_add(TABLE[0x400 + (key & 0xFF) as usize]);

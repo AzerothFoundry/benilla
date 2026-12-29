@@ -121,7 +121,7 @@ pub fn settings_ui(
     if let Some(selector) = selector.as_deref_mut() {
         selector.visible = state.open && state.page == UiPage::Selector;
     }
-    resolver.set_data_dir(&state.active_data_dir);
+    resolver.set_data_dir(state.asset_dir());
     let ctx = contexts.ctx_mut()?;
     let mut action = None;
     egui::CentralPanel::default()
@@ -332,7 +332,7 @@ pub fn settings_ui(
                     egui::TextEdit::singleline(&mut state.draft.data_dir)
                         .desired_width(f32::INFINITY),
                 );
-                ui.small("更换资源目录后保存并重启。界面素材直接读取游戏资源。");
+                cache_controls(ui, &skin.value, &mut state);
                 ui.add_space(10.0);
                 ui.label(&state.connection);
                 });
@@ -342,7 +342,7 @@ pub fn settings_ui(
                     if button(ui, &skin.value, "保存").clicked() {
                         action = Some(Action::Save);
                     }
-                    if state.settings.data_dir != state.active_data_dir
+                    if (state.settings.data_dir != state.active_data_dir || state.cache.restart_needed()) && !state.cache.busy() && !state.preferences_changed()
                         && button(ui, &skin.value, "重新启动").clicked()
                     {
                         action = Some(Action::Restart);
@@ -459,4 +459,57 @@ pub fn settings_ui(
         None => {}
     }
     Ok(())
+}
+
+fn cache_controls(ui: &mut egui::Ui, skin: &Option<crate::skin::WowSkin>, state: &mut UiState) {
+    let changed = state.draft.data_dir != state.settings.data_dir;
+    let cache = &mut state.cache;
+    ui.add_space(6.);
+    ui.colored_label(
+        if cache.failed() {
+            egui::Color32::LIGHT_RED
+        } else {
+            crate::skin::GOLD
+        },
+        cache.status(),
+    );
+    if cache.busy() {
+        if let Some(p) = cache.progress() {
+            ui.add(egui::ProgressBar::new(p));
+        } else {
+            ui.spinner();
+        }
+        if button(ui, skin, "取消操作").clicked() {
+            cache.cancel();
+        }
+    } else if changed || state.settings.data_dir.trim().is_empty() {
+        ui.small("请先填写并保存原游戏 Data 目录。");
+    } else if cache.confirm_clear {
+        ui.label("清除本机缓存并恢复原游戏目录？请确保原目录可用。");
+        ui.horizontal_wrapped(|ui| {
+            if button(ui, skin, "确认清除").clicked() {
+                cache.clear();
+            }
+            if button(ui, skin, "保留缓存").clicked() {
+                cache.confirm_clear = false;
+            }
+        });
+    } else {
+        ui.small("精简会在本机保存角色、装备、坐骑和动作等资源。重启后可断开原目录。");
+        ui.horizontal_wrapped(|ui| {
+            let label = if cache.failed() {
+                "重试精简"
+            } else if cache.ready() {
+                "重新精简"
+            } else {
+                "精简"
+            };
+            if button(ui, skin, label).clicked() {
+                cache.start();
+            }
+            if cache.ready() && button(ui, skin, "清除缓存").clicked() {
+                cache.confirm_clear = true;
+            }
+        });
+    }
 }
