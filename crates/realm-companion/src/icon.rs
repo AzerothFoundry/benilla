@@ -30,7 +30,7 @@ fn menu_size(image: image::RgbaImage) -> Vec<u8> {
     square.into_raw()
 }
 /// Exact UV boundaries from stock GlueXML/CharacterCreate.lua CLASS_ICON_TCOORDS.
-fn class_rect(class: u8) -> Option<(u32, u32, u32, u32)> {
+pub(crate) fn class_rect(class: u8) -> Option<(u32, u32, u32, u32)> {
     match class {
         1 => Some((0, 0, 64, 64)),
         8 => Some((64, 0, 63, 64)),

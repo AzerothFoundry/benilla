@@ -19,18 +19,20 @@ type GlueWindowFilter = Or<(
 #[cfg(not(feature = "companion"))]
 type GlueWindowFilter = With<PrimaryWindow>;
 
-// The companion crops an empty, authored landscape stage into a portrait window.
+fn is_companion_stage(window: &Window) -> bool {
+    cfg!(feature = "companion") && matches!(window.title.as_str(), "选择角色" | "创建角色")
+}
+
+// The companion crops the authored landscape stage into a portrait window.
 // Expanding its camera vertically can expose geometry beyond the old sky mesh.
 fn glue_window_pixels(window: &Window) -> UVec2 {
-    #[cfg(feature = "companion")]
-    if window.title == "选择角色" {
+    if is_companion_stage(window) {
         return UVec2::new(1920, 1080);
     }
     UVec2::new(window.physical_width(), window.physical_height()).max(UVec2::ONE)
 }
 fn glue_window_aspect(window: &Window) -> f32 {
-    #[cfg(feature = "companion")]
-    if window.title == "选择角色" {
+    if is_companion_stage(window) {
         return 16. / 9.;
     }
     window.width() / window.height().max(1.)
@@ -955,7 +957,7 @@ pub(super) fn sync_glue_scene(
 
     // The target is the window's, before the file resolves; a pane is a viewport inside it
     // ([`pillarbox_glue_scene`]).
-    if let Some(w) = window.iter().max_by_key(|w| w.title == "选择角色") {
+    if let Some(w) = window.iter().max_by_key(|w| is_companion_stage(w)) {
         let pixels = glue_window_pixels(w);
         resize_target(&mut images, &booth.target, pixels.x, pixels.y);
     }
@@ -1251,7 +1253,7 @@ pub(super) fn sync_glue_scene(
     // The installed camera owns the booth camera while the scene shows, every frame: the pane's
     // camera of the file's table, or with none the orthographic leg (`0x76ceeb` installs no
     // camera, `0x76ce80(NULL)`), never the last scene's aim.
-    let w = window.iter().max_by_key(|w| w.title == "选择角色");
+    let w = window.iter().max_by_key(|w| is_companion_stage(w));
     let pane = w.zip(preview.pane).and_then(|(w, pane)| {
         let size = glue_window_pixels(w);
         stock_pane_view(size.x, size.y, pane)
@@ -1411,7 +1413,7 @@ pub(super) fn pillarbox_glue_scene(
     window: Query<&Window, GlueWindowFilter>,
     mut cams: Query<(&BoothCam, &mut Camera)>,
 ) {
-    let Some(w) = window.iter().max_by_key(|w| w.title == "选择角色") else {
+    let Some(w) = window.iter().max_by_key(|w| is_companion_stage(w)) else {
         return;
     };
     let pixels = glue_window_pixels(w);

@@ -6078,7 +6078,7 @@ dependencies = [
 
 [[package]]
 name = "realm-companion"
-version = "0.4.20"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "avian3d",
@@ -6092,6 +6092,7 @@ dependencies = [
  "blake3",
  "block2 0.5.1",
  "flate2",
+ "getrandom 0.3.4",
  "image",
  "kira",
  "libc",
@@ -6103,6 +6104,7 @@ dependencies = [
  "tray-icon",
  "ureq",
  "url",
+ "webbrowser",
 ]
 
 [[package]]
