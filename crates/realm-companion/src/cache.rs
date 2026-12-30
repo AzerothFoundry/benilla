@@ -275,7 +275,8 @@ fn build(root: &Path, source: &Path, progress: &Progress) -> Result<Record> {
     collect(root);
     Ok(record)
 }
-fn clear(root: &Path, source: &Path) -> Result<()> {
+fn clear(root: &Path, source: &Path, progress: &Progress) -> Result<()> {
+    progress.check()?;
     let _guard = lock(root)?;
     if root.join(INDEX).exists() {
         validate_source(source).context("原目录不可用，已保留缓存")?;
@@ -283,6 +284,7 @@ fn clear(root: &Path, source: &Path) -> Result<()> {
             !source.canonicalize()?.starts_with(root.canonicalize()?),
             "原目录必须位于缓存之外"
         );
+        progress.check()?;
         fs::remove_file(root.join(INDEX))?;
     }
     collect(root);
@@ -427,7 +429,7 @@ impl CacheUi {
             .name("companion-cache".into())
             .spawn(move || {
                 if remove {
-                    clear(&root, &source).map(|_| None)
+                    clear(&root, &source, &progress).map(|_| None)
                 } else {
                     build(&root, &source, &progress).map(Some)
                 }
@@ -490,7 +492,7 @@ pub(crate) fn cli(action: &str, config: &Path, source: &str) -> Result<()> {
             let r = build(&root, Path::new(source), &Progress::default())?;
             println!("{} files, {} bytes, restart to use cache", r.count, r.bytes);
         }
-        "--cache-clear" => clear(&root, Path::new(source))?,
+        "--cache-clear" => clear(&root, Path::new(source), &Progress::default())?,
         _ => {
             let state = CacheUi::open(config, source);
             println!("{}", state.status());
@@ -564,7 +566,7 @@ mod tests {
         drop(lease);
         collect(&dir);
         assert!(protected.exists() && unrelated.exists() && !retired.exists());
-        assert!(clear(&dir, Path::new("")).is_err());
+        assert!(clear(&dir, Path::new(""), &Progress::default()).is_err());
         assert!(protected.exists() && dir.join(INDEX).is_file());
     }
     #[test]
@@ -592,6 +594,9 @@ mod tests {
         let mut cache = CacheUi::default();
         cache.cancel();
         assert!(cache.progress.check().is_err());
+        fs::write(dir.join(INDEX), b"unchanged").unwrap();
+        assert!(clear(&dir, &sandbox.0, &cache.progress).is_err());
+        assert_eq!(fs::read(dir.join(INDEX)).unwrap(), b"unchanged");
     }
     #[test]
     fn retry_after_failure_finishes_without_stalling_the_ui() {

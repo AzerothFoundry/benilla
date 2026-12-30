@@ -3,6 +3,10 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 out="${1:-$root/dist/Realm Companion.app}"
 cd "$root"
+if [[ -e "$out/Contents/Resources/Data" || -L "$out/Contents/Resources/Data" ]]; then
+  echo "Output already contains local resources. Choose a fresh app path." >&2
+  exit 1
+fi
 cargo build --release -p realm-companion
 build_dir="${CARGO_TARGET_DIR:-$root/target}"
 mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources"
