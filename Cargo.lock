@@ -6078,7 +6078,7 @@ dependencies = [
 
 [[package]]
 name = "realm-companion"
-version = "0.4.19"
+version = "0.4.20"
 dependencies = [
  "anyhow",
  "avian3d",

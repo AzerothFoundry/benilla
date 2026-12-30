@@ -60,6 +60,11 @@ fn selected(path: &str) -> bool {
         ("environments", "m2" | "blp") => group == "stars",
         ("interface", "m2" | "blp") => {
             matches!(group, "buttons" | "dialogframe" | "pvprankbadges")
+                || matches!(
+                    path,
+                    "interface\\glues\\loadingbar\\loading-barborder.blp"
+                        | "interface\\glues\\loadingbar\\loading-barfill.blp"
+                )
                 || path.starts_with("interface\\glues\\models\\ui_")
                 || path.starts_with("interface\\glues\\common\\")
                 || path.starts_with("interface\\glues\\character")
@@ -253,4 +258,15 @@ pub fn plan(chain: &Chain) -> Result<Vec<String>> {
         }
     }
     Ok(files.into_iter().collect())
+}
+
+#[test]
+fn retains_loading_art_and_undead_eye_texture() {
+    for path in [
+        r"interface\glues\loadingbar\loading-barborder.blp",
+        r"interface\glues\loadingbar\loading-barfill.blp",
+        r"character\scourge\male\nightelfmaleeyeglow.blp",
+    ] {
+        assert!(selected(path));
+    }
 }

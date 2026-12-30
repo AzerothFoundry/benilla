@@ -467,15 +467,8 @@ impl CacheUi {
     }
     pub(crate) fn status(&self) -> String {
         match self.progress() {
-            Some(p) => format!(
-                "{} · {:.0}%",
-                if p < 0.5 {
-                    "正在生成"
-                } else {
-                    "正在校验"
-                },
-                p * 100.
-            ),
+            Some(p) if p < 0.5 => "正在提取游戏资源…".into(),
+            Some(_) => "正在校验缓存…".into(),
             None => self.status.clone(),
         }
     }

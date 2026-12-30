@@ -502,6 +502,61 @@ fn glue_ghost_arm(
     })
 }
 
+// Some replacement Scourge rigs incorrectly bind the opaque body atlas
+// to two camera-facing eye quads. Keep the rig, UVs and visibility mask;
+// use the male glow already present beside that model, like the female rig.
+fn broken_eye_card(
+    race: u8,
+    sex: u8,
+    geoset: u16,
+    slot: Option<benilla_formats::CharSkinSlot>,
+    blend: benilla_formats::ModelBlend,
+) -> bool {
+    race == 5
+        && sex == 0
+        && geoset == 204
+        && slot == Some(benilla_formats::CharSkinSlot::Body)
+        && blend == benilla_formats::ModelBlend::Opaque
+}
+
+fn scourge_eye_material(ctx: &mut PreviewCtx<'_, '_>) -> Option<Handle<WowModelMaterial>> {
+    use benilla_world::model_render::{model_material, ShadeSel};
+    let texture = ctx.asset_server.load::<Image>(benilla_assets::texture_url(
+        r"Character\Scourge\Male\NightElfMaleEyeGlow.blp",
+        (false, false),
+    ));
+    let (cache, materials, light) = ctx.mats.pieces()?;
+    Some(model_material(
+        cache,
+        materials,
+        Some(texture),
+        benilla_formats::ModelBlend::Blend,
+        true, // two-sided
+        false,
+        false, // exterior M2
+        true,  // unlit
+        false,
+        false, // standard alpha, no fade
+        true,
+        false, // depth-test the glow without writing depth
+        benilla_formats::FogPolicy::Scene,
+        false,
+        None,
+        Some(1),
+        ShadeSel::Lit,
+        0,
+        None,
+        None,
+        None,
+        None,
+        None,
+        false,
+        false,
+        &light,
+        None,
+    ))
+}
+
 fn assemble(spec: &PreviewSpec, ctx: &mut PreviewCtx<'_, '_>) -> Option<Assembled> {
     let PreviewSpec {
         display_id,
@@ -630,6 +685,22 @@ fn assemble(spec: &PreviewSpec, ctx: &mut PreviewCtx<'_, '_>) -> Option<Assemble
         .filter(|p| shows(p))
         .filter_map(|p| {
             let info = p.billboard.as_ref()?;
+            if cfg!(feature = "companion")
+                && broken_eye_card(race, sex, p.geoset_id, p.char_slot, p.blend)
+            {
+                let material = scourge_eye_material(ctx)?;
+                return Some(PreviewBillboard {
+                    mesh: p.mesh.clone(),
+                    material: material.clone(),
+                    bone: info.bone,
+                    offset: Vec3::ZERO,
+                    kind: info.kind,
+                    twins: BoothTwins {
+                        blend: Some(material),
+                        zfill: None,
+                    },
+                });
+            }
             Some(PreviewBillboard {
                 mesh: p.mesh.clone(),
                 material: p.material.clone(),
@@ -1096,6 +1167,19 @@ pub(in crate::entities) struct DressUpState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_malformed_scourge_eye_cards_need_a_material_override() {
+        use benilla_formats::{
+            CharSkinSlot::Body,
+            ModelBlend::{Blend, Opaque},
+        };
+        assert!(broken_eye_card(5, 0, 204, Some(Body), Opaque));
+        assert!(!broken_eye_card(5, 0, 204, None, Blend));
+        assert!(!broken_eye_card(5, 0, 302, Some(Body), Opaque));
+        assert!(!broken_eye_card(5, 1, 204, Some(Body), Opaque));
+        assert!(!broken_eye_card(4, 0, 204, Some(Body), Opaque));
+    }
 
     const GUILD_TABARD: u32 = 77;
     const PLAIN_TABARD: u32 = 78;

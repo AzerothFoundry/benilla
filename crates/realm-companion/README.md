@@ -11,7 +11,7 @@ On macOS use the menu-bar icon: the class icon → **设置…** or **选择角�
 
 ## Local resource cache
 
-Save the original Data directory in settings, then choose **精简**. Restart after extraction to use the cache. Keep the configured path unchanged even if the game is offline. This caches local assets including mounts, equipment, models and audio. Live status still requires a connection.
+Open **设置 → 资源管理**. Paste the original Data folder path and choose **保存并提取**. With the directory already saved, use **提取资源** or **重新提取**. The blue loading bar shows extraction followed by verification. Restart after extraction to use the cache. Keep the configured path unchanged even if the game is offline. This caches local assets including mounts, equipment, models and audio. Live status still requires a connection.
 
 Each configuration owns a sibling directory such as `settings.resources-v1`. Extraction checks the new archives against the source before switching generations. Retry with the original Data directory available if extraction fails. To return to the game files, reconnect the original directory, clear the cache in settings and restart. Old files are reclaimed once readers exit. Rebuild after changing game patches.
 
