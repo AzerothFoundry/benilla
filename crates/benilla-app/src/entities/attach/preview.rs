@@ -505,6 +505,7 @@ fn glue_ghost_arm(
 // Some replacement Scourge rigs incorrectly bind the opaque body atlas
 // to two camera-facing eye quads. Keep the rig, UVs and visibility mask;
 // use the male glow already present beside that model, like the female rig.
+#[cfg(any(test, feature = "companion"))]
 fn broken_eye_card(
     race: u8,
     sex: u8,
@@ -519,6 +520,7 @@ fn broken_eye_card(
         && blend == benilla_formats::ModelBlend::Opaque
 }
 
+#[cfg(feature = "companion")]
 fn scourge_eye_material(ctx: &mut PreviewCtx<'_, '_>) -> Option<Handle<WowModelMaterial>> {
     let texture = ctx.asset_server.load::<Image>(benilla_assets::texture_url(
         r"Character\Scourge\Male\NightElfMaleEyeGlow.blp",
@@ -655,9 +657,8 @@ fn assemble(spec: &PreviewSpec, ctx: &mut PreviewCtx<'_, '_>) -> Option<Assemble
         .filter(|p| shows(p))
         .filter_map(|p| {
             let info = p.billboard.as_ref()?;
-            if cfg!(feature = "companion")
-                && broken_eye_card(race, sex, p.geoset_id, p.char_slot, p.blend)
-            {
+            #[cfg(feature = "companion")]
+            if broken_eye_card(race, sex, p.geoset_id, p.char_slot, p.blend) {
                 let material = scourge_eye_material(ctx)?;
                 return Some(PreviewBillboard {
                     mesh: p.mesh.clone(),
