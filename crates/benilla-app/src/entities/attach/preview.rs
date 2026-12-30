@@ -520,41 +520,11 @@ fn broken_eye_card(
 }
 
 fn scourge_eye_material(ctx: &mut PreviewCtx<'_, '_>) -> Option<Handle<WowModelMaterial>> {
-    use benilla_world::model_render::{model_material, ShadeSel};
     let texture = ctx.asset_server.load::<Image>(benilla_assets::texture_url(
         r"Character\Scourge\Male\NightElfMaleEyeGlow.blp",
         (false, false),
     ));
-    let (cache, materials, light) = ctx.mats.pieces()?;
-    Some(model_material(
-        cache,
-        materials,
-        Some(texture),
-        benilla_formats::ModelBlend::Blend,
-        true, // two-sided
-        false,
-        false, // exterior M2
-        true,  // unlit
-        false,
-        false, // standard alpha, no fade
-        true,
-        false, // depth-test the glow without writing depth
-        benilla_formats::FogPolicy::Scene,
-        false,
-        None,
-        Some(1),
-        ShadeSel::Lit,
-        0,
-        None,
-        None,
-        None,
-        None,
-        None,
-        false,
-        false,
-        &light,
-        None,
-    ))
+    ctx.mats.unlit_alpha_card(texture)
 }
 
 fn assemble(spec: &PreviewSpec, ctx: &mut PreviewCtx<'_, '_>) -> Option<Assembled> {

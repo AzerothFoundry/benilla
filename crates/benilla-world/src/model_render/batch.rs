@@ -74,6 +74,42 @@ impl M2BatchMaterials<'_> {
         &mut self.materials
     }
 
+    /// A two-sided alpha card that tests depth without obscuring later effects.
+    /// Used by companion previews when a replacement rig lacks a valid material.
+    #[cfg(feature = "companion")]
+    pub fn unlit_alpha_card(&mut self, texture: Handle<Image>) -> Option<Handle<WowModelMaterial>> {
+        let (cache, materials, light) = self.pieces()?;
+        Some(model_material(
+            cache,
+            materials,
+            Some(texture),
+            ModelBlend::Blend,
+            true, // two-sided
+            false,
+            false, // exterior M2
+            true,  // unlit
+            false,
+            false, // standard alpha, no fade
+            true,
+            false, // depth-test the glow without writing depth
+            benilla_formats::FogPolicy::Scene,
+            false,
+            None,
+            Some(1),
+            ShadeSel::Lit,
+            0,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
+            false,
+            &light,
+            None,
+        ))
+    }
+
     /// One steady, sky-lit material for a batch drawn in the world. `order` is the authored batch
     /// index + 1 (`0` = unordered), which keys the batch's own material; the transparent order
     /// sorts it ([`super::order`]).
