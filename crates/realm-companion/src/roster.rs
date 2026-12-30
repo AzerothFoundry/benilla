@@ -181,27 +181,52 @@ pub(super) fn show(
     selector: Option<&mut CompanionSelectorBackground>,
     scene: Option<TextureId>,
 ) -> Option<Action> {
+    let mut action = keyboard(ui, &mut state.draft);
     let Some(skin) = skin else {
-        if ui.button("桌宠设置").clicked() {
-            return Some(Action::Preferences);
+        // An incomplete skin must not lock users out of existing connections.
+        let mut selected = state.draft.selected_connection_id.clone();
+        egui::ScrollArea::vertical()
+            .max_height(480.)
+            .show(ui, |ui| {
+                for c in &state.draft.connections {
+                    let on = selected.as_ref() == Some(&c.id);
+                    let row =
+                        ui.selectable_label(on, state.cached_names.get(&c.id).unwrap_or(&c.name));
+                    if on && row.double_clicked() {
+                        action = Some(Action::Enter(c.id.clone()))
+                    }
+                    if row.clicked() {
+                        selected = Some(c.id.clone())
+                    }
+                }
+            });
+        if let Some(id) = selected {
+            if state.draft.selected_connection_id.as_ref() != Some(&id) {
+                let _ = state.draft.select_connection(&id);
+            }
+            if ui.button("进入角色").clicked() {
+                action = Some(Action::Enter(id))
+            }
         }
-        return ui.button("管理角色").clicked().then_some(Action::Manage);
+        if ui.button("桌宠设置").clicked() {
+            action = Some(Action::Preferences)
+        }
+        if ui.button("管理角色").clicked() {
+            action = Some(Action::Manage)
+        }
+        if ui.button("返回").clicked() {
+            action = Some(Action::Close)
+        }
+        return action;
     };
     let canvas = ui.max_rect().expand(24.);
     ui.set_clip_rect(canvas);
     let l = Layout::new(canvas);
     let art = Art(skin);
-    let mut action = keyboard(ui, &mut state.draft);
     let empty = state.draft.connections.is_empty();
     let look = appearance(ui, state, resolver);
     let arrows = glue::rotation_buttons(ui, pos2(canvas.center().x - 40., canvas.bottom() - 49.));
-    let turn = if arrows[0].is_pointer_button_down_on() {
-        -2.
-    } else if arrows[1].is_pointer_button_down_on() {
-        2.
-    } else {
-        0.
-    };
+    let turn = glue::turn(&arrows);
     if let Some(sel) = selector {
         sel.race = look["race"].as_u64().and_then(|v| v.try_into().ok());
         crate::preview::roster_stage(ui, canvas, scene, sel, &look, turn);
@@ -344,6 +369,35 @@ mod tests {
         assert!(l.panel.contains_rect(l.rows) && l.panel.contains_rect(l.create));
         assert!(l.manage.right() <= l.back.left() && l.panel.bottom() < l.manage.top());
         assert!(canvas.contains_rect(l.back) && canvas.contains_rect(l.settings));
+    }
+
+    #[test]
+    fn missing_art_still_allows_entry() {
+        let ctx = egui::Context::default();
+        let mut state = UiState::default();
+        let mut resolver = NameResolver::default();
+        let mut entered = false;
+        let _ = ctx.run(
+            egui::RawInput {
+                events: vec![Event::Key {
+                    key: Key::Enter,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Default::default(),
+                }],
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    entered = matches!(
+                        show(ui, &mut state, &None, &mut resolver, None, None),
+                        Some(Action::Enter(_))
+                    );
+                });
+            },
+        );
+        assert!(entered);
     }
 
     #[test]

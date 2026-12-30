@@ -405,13 +405,8 @@ pub fn show(
     };
     let art = Art(skin);
     let busy = hall.busy() || hall.arriving.is_some();
-    let mut turn = 0.;
     let arrows = glue::rotation_buttons(ui, pos2(237., 718.));
-    for (i, arrow) in arrows.iter().enumerate() {
-        if arrow.is_pointer_button_down_on() {
-            turn += if i == 0 { 2. } else { -2. }
-        }
-    }
+    let turn = glue::turn(&arrows);
     if let Some(sel) = selector {
         crate::preview::creator_stage(ui, canvas, scene, sel, &hall.character, turn)
     }

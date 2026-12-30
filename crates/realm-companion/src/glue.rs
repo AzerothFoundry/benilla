@@ -77,6 +77,16 @@ pub(crate) fn rotation_buttons(ui: &Ui, origin: egui::Pos2) -> [Response; 2] {
         )
     })
 }
+/// Both glue screens use the same signed two-degree step while held.
+pub(crate) fn turn(arrows: &[Response; 2]) -> f32 {
+    if arrows[0].is_pointer_button_down_on() {
+        -2.
+    } else if arrows[1].is_pointer_button_down_on() {
+        2.
+    } else {
+        0.
+    }
+}
 pub(crate) fn paint_rotation(ui: &Ui, art: &Art<'_>, arrows: &[Response; 2]) {
     for (i, arrow) in arrows.iter().enumerate() {
         let tex = if arrow.is_pointer_button_down_on() {
