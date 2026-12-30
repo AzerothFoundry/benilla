@@ -446,6 +446,12 @@ pub(crate) fn updates(
         if let Some(profile) = answer.profile {
             let key = (answer.id.clone(), answer.url.clone());
             let mut merged = resolver.profile(&ui.path, &answer.id, &answer.url).clone();
+            // Live visual fields are intentionally skipped by the metadata cache.
+            // Preserve them in memory even for a role which has never been entered.
+            if profile.appearance.is_object() {
+                merged.appearance = profile.appearance;
+            }
+            merged.activity = profile.activity;
             if profile.race.is_some() {
                 merged.race = profile.race;
             }
@@ -477,6 +483,51 @@ pub(crate) fn updates(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn roster_sees_live_appearance_before_first_activation_without_persisting_it() {
+        let dir = std::env::temp_dir().join(format!(
+            "guest-preview-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let path = dir.join("settings.json");
+        let url = "http://localhost/status";
+        let resolver = NameResolver::default();
+        resolver
+            .probe_answers
+            .send(Answer {
+                id: "iris".into(),
+                url: url.into(),
+                name: None,
+                error: None,
+                probe: false,
+                profile: Some(RoleProfile {
+                    race: Some(1),
+                    appearance: serde_json::json!({"race":1,"sex":1}),
+                    activity: Some("采矿".into()),
+                    ..default()
+                }),
+            })
+            .unwrap();
+        let mut app = App::new();
+        app.insert_resource(resolver)
+            .insert_resource(UiState {
+                path: path.clone(),
+                ..default()
+            })
+            .add_systems(Update, updates);
+        app.update();
+        let mut resolver = app.world_mut().resource_mut::<NameResolver>();
+        let p = resolver.profile(&path, "iris", url);
+        assert_eq!(p.appearance["sex"], 1);
+        assert_eq!(p.activity.as_deref(), Some("采矿"));
+        let cache = std::fs::read_to_string(profile_path(&path, "iris", url)).unwrap();
+        assert!(!cache.contains("appearance") && !cache.contains("activity"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn url_only_profile_name_is_filled_and_stale_url_answer_is_ignored() {
         let dir = std::env::temp_dir().join(format!(

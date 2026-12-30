@@ -41,16 +41,17 @@ fn request(base: &str, op: &str, body: Value) -> Result<Reply, String> {
     };
     let res = match response {
         Ok(res) => res,
-        Err(ureq::Error::Status(code @ (400 | 403 | 404 | 409), res)) if op == "create" => {
+        Err(ureq::Error::Status(code @ (400 | 403 | 409), res)) if op == "create" => {
             let detail = serde_json::from_reader::<_, Value>(res.into_reader().take(4096))
                 .unwrap_or_default();
-            let reason = if code == 404 {
-                "当前月影大厅尚未开放游客建角。"
-            } else {
-                detail["detail"]
-                    .as_str()
-                    .unwrap_or("请检查角色资料后重试。")
-            };
+            // A proxy response is not evidence that an earlier timed-out POST
+            // failed. Keep the same pending credential on ambiguous failures.
+            let reason = detail["detail"]
+                .as_str()
+                .ok_or("未收到大厅确认，请稍后恢复创建。")?;
+            if code == 403 && !reason.starts_with("游客建角暂时关闭") {
+                return Err("未收到大厅确认，请稍后恢复创建。".into());
+            }
             return Ok(Reply::Rejected(reason.chars().take(80).collect()));
         }
         Err(ureq::Error::Status(404, _)) => {
