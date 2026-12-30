@@ -8,6 +8,7 @@ use std::f32::consts::TAU;
 struct Orbit {
     yaw: f32,
     zoom: f32,
+    race: Option<u64>,
 }
 
 impl Orbit {
@@ -16,6 +17,14 @@ impl Orbit {
             // Native character customization starts 15 degrees off axis.
             yaw: if creating { -15_f32.to_radians() } else { 0.0 },
             zoom: 0.0,
+            race: None,
+        }
+    }
+
+    fn select_race(&mut self, race: Option<u64>) {
+        if self.race != race {
+            *self = Self::initial(true);
+            self.race = race;
         }
     }
 
@@ -42,22 +51,69 @@ pub fn show(
     appearance: &serde_json::Value,
     creating: bool,
 ) {
+    stage(ui, rect, scene, selector, appearance, creating, 0.);
+}
+
+/// The original ModelFFX fills the canvas. Its rotation surface leaves the two
+/// control columns, name field and footer to the widgets painted over it.
+pub fn creator_stage(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    scene: Option<egui::TextureId>,
+    selector: &mut CompanionSelectorBackground,
+    appearance: &serde_json::Value,
+    turn: f32,
+) {
+    stage(ui, rect, scene, selector, appearance, true, turn);
+}
+
+fn creator_input(canvas: Rect) -> Rect {
+    Rect::from_min_max(
+        canvas.min + egui::vec2(245., 0.),
+        egui::pos2(canvas.right() - 265., canvas.top() + 650.),
+    )
+    .intersect(canvas)
+}
+
+fn create_turn(dx: f32, button_degrees: f32) -> f32 {
+    // CharacterCreateFrame_OnUpdate uses CharacterSelect's 0.6 degrees per pixel.
+    (dx * 0.6 + button_degrees).to_radians()
+}
+
+fn stage(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    scene: Option<egui::TextureId>,
+    selector: &mut CompanionSelectorBackground,
+    appearance: &serde_json::Value,
+    creating: bool,
+    turn: f32,
+) {
     let id = ui.id().with(("role-stage", creating));
     let mut orbit = ui
         .data_mut(|data| data.get_temp::<Orbit>(id))
         .unwrap_or_else(|| Orbit::initial(creating));
     let with_model = appearance.get("race").is_some();
     if with_model {
-        let response = ui.interact(rect, id, egui::Sense::click_and_drag());
+        let input = if creating {
+            orbit.select_race(appearance["race"].as_u64());
+            creator_input(rect)
+        } else {
+            rect
+        };
+        let response = ui.interact(input, id, egui::Sense::click_and_drag());
         let scroll = if response.hovered() {
             ui.input(|i| i.smooth_scroll_delta.y)
         } else {
             0.
         };
-        orbit.adjust(
-            response.drag_delta().x / rect.width().max(1.) * TAU,
-            scroll / 240.,
-        );
+        let dx = response.drag_delta().x;
+        let delta = if creating {
+            create_turn(dx, turn)
+        } else {
+            dx / rect.width().max(1.) * TAU
+        };
+        orbit.adjust(delta, scroll / 240.);
         if response.double_clicked() {
             orbit.zoom = if orbit.zoom < 0.5 { 1. } else { 0. };
         }
@@ -66,9 +122,10 @@ pub fn show(
         } else {
             egui::CursorIcon::Grab
         };
-        response
-            .on_hover_cursor(cursor)
-            .on_hover_text("拖动旋转 · 滚轮缩放 · 双击切换全身和面部");
+        let response = response.on_hover_cursor(cursor);
+        if !creating {
+            response.on_hover_text("拖动旋转 · 滚轮缩放 · 双击切换全身和面部");
+        }
         ui.data_mut(|data| data.insert_temp(id, orbit));
     }
     selector.visible = true;
@@ -110,6 +167,32 @@ mod tests {
         view.adjust(-TAU, -4.);
         assert_eq!(view.zoom, 0.);
         assert_eq!(Orbit::initial(false).yaw, 0.);
+    }
+
+    #[test]
+    fn creator_canvas_does_not_capture_the_controls() {
+        let canvas = Rect::from_min_size(egui::pos2(5., 9.), egui::vec2(1365., 768.));
+        let input = creator_input(canvas);
+        assert_eq!(input.min, egui::pos2(250., 9.));
+        assert_eq!(input.max, egui::pos2(1105., 659.));
+        assert!(input.contains(canvas.center()));
+        assert!(!input.contains(egui::pos2(270., 750.)));
+        assert!(!input.contains(egui::pos2(684., 700.)));
+    }
+
+    #[test]
+    fn native_rotation_combines_drag_and_buttons_until_race_changes() {
+        let mut orbit = Orbit::initial(true);
+        orbit.select_race(Some(1));
+        orbit.adjust(create_turn(50., -2.), 0.5);
+        orbit.select_race(Some(1));
+        assert!((orbit.yaw.to_degrees() - 13.).abs() < 1e-4);
+        assert_eq!(orbit.zoom, 0.5);
+        orbit.select_race(Some(5));
+        assert_eq!(orbit.yaw, -15_f32.to_radians());
+        assert_eq!(orbit.zoom, 0.);
+        orbit.select_race(Some(1));
+        assert_eq!(orbit.yaw, -15_f32.to_radians());
     }
 
     #[test]
