@@ -9,7 +9,7 @@ fn button(ui: &mut egui::Ui, skin: &Option<crate::skin::WowSkin>, label: &str) -
         ui.button(label)
     }
 }
-fn sized_button(
+pub(crate) fn sized_button(
     ui: &mut egui::Ui,
     skin: &Option<crate::skin::WowSkin>,
     label: &str,
@@ -82,12 +82,16 @@ fn section(ui: &mut egui::Ui, label: &str) {
     );
 }
 enum Action {
+    Create,
+    Preferences,
+    Import,
     Enter(String),
     Manage,
     Save,
     SelectRole,
     Navigate(crate::SelectorNavigation),
     SaveRoles,
+    ConfirmRemoval,
     CancelRoles,
     Add,
     Remove,
@@ -109,7 +113,7 @@ pub fn settings_ui(
     mut selector: Option<ResMut<benilla_app::companion_renderer::CompanionSelectorBackground>>,
 ) -> Result {
     if let Some(selector) = selector.as_deref_mut() {
-        selector.visible = state.open && state.page == UiPage::Selector;
+        selector.visible = state.open && matches!(state.page, UiPage::Selector | UiPage::Create);
     }
     if !state.open {
         return Ok(());
@@ -118,8 +122,31 @@ pub fn settings_ui(
         .as_ref()
         .and_then(|s| s.image.clone())
         .map(|image| contexts.add_image(bevy_egui::EguiTextureHandle::Strong(image)));
-    if let Some(selector) = selector.as_deref_mut() {
-        selector.visible = state.open && state.page == UiPage::Selector;
+    let state = &mut *state;
+    if let Some(saved) = state.hall.finish(&state.path, &state.settings) {
+        state.settings.connections = saved.connections;
+        state.settings.selected_connection_id = saved.selected_connection_id;
+        state.settings.status_url = saved.status_url;
+        state.draft = state.settings.clone();
+    }
+    if state
+        .hall
+        .arriving
+        .as_ref()
+        .is_some_and(|(_, start)| start.elapsed().as_millis() >= 680)
+    {
+        let (id, _) = state.hall.arriving.take().unwrap();
+        state.hall.character = crate::guest::initial();
+        match state.activate(&id, &poller, &mut frame, &mut reveal, &mut interaction) {
+            Ok(()) => {
+                state.hall.welcome = true;
+                return Ok(());
+            }
+            Err(e) => {
+                state.page = UiPage::Selector;
+                state.message = e
+            }
+        }
     }
     resolver.set_data_dir(state.asset_dir());
     let ctx = contexts.ctx_mut()?;
@@ -127,27 +154,51 @@ pub fn settings_ui(
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE.inner_margin(24))
         .show(ctx, |ui| {
-            if let Some(s) = &skin.value {
-                s.paint_frame(ui, ui.max_rect().expand(24.0));
-                if state.page==UiPage::Selector{
-                    let key=ui.id().with(("selector-race",state.draft.selected_connection_id.clone(),state.draft.status_url.clone()));
-                    let race=if let Some(cached)=ui.data_mut(|d|d.get_temp::<Option<u8>>(key)){cached}else{
-                        let value=state.draft.active_connection().and_then(|c|crate::settings::Settings::load_cached_appearance_for(&state.path,&crate::settings::cache_identity(&c.id,&c.status_url)).ok().flatten()).and_then(|cache|cache.appearance["race"].as_u64().map(|v|v as u8));
-                        ui.data_mut(|d|d.insert_temp(key,value));value
-                    };
-                    let race=state.draft.active_connection().and_then(|c|resolver.profile(&state.path,&c.id,&c.status_url).race).or(race).filter(|race|benilla_app::companion_renderer::scene_token(*race).is_some());
-                    if let Some(selector)=selector.as_deref_mut(){selector.race=race;}
-                    s.paint_selector(ui,ui.max_rect().expand(24.),race,if selector.as_ref().is_some_and(|s|s.ready){scene}else{None});
-                }
+            if state.page!=UiPage::Create {
+                if let Some(s)=&skin.value{s.paint_frame(ui,ui.max_rect().expand(24.));}
             }
-            if state.page==UiPage::Selector {
+            if state.page==UiPage::Create{
+                if crate::creator::show(ui,&mut state.hall,&state.path,&skin.value,selector.as_deref_mut(),scene){action=Some(Action::CancelRoles)}
+            }else if state.page==UiPage::Selector {
+                let outer=ui.max_rect().expand(24.);
+                let panel=egui::Rect::from_min_max(egui::pos2(outer.right()-450.,outer.top()),outer.max);
+                let stage=egui::Rect::from_min_max(outer.min+egui::vec2(33.,36.),egui::pos2(panel.left(),outer.bottom()-110.));
+                let mut appearance=serde_json::Value::Null;
+                let mut caption=String::from("欢迎来到月影大厅");
+                let mut sub=String::from("创建你的第一位旅伴，无需注册。");
+                if let Some(c)=state.draft.active_connection(){
+                    let profile=resolver.profile(&state.path,&c.id,&c.status_url);
+                    let key=ui.id().with(("selector-look",crate::settings::cache_identity(&c.id,&c.status_url)));
+                    appearance=profile.appearance.clone();
+                    if !appearance.is_object(){
+                        appearance=ui.data_mut(|d|d.get_temp::<serde_json::Value>(key)).unwrap_or_else(||{
+                            let v=crate::settings::Settings::load_cached_appearance_for(&state.path,&crate::settings::cache_identity(&c.id,&c.status_url)).ok().flatten().map(|cache|cache.appearance).unwrap_or_default();
+                            ui.data_mut(|d|d.insert_temp(key,v.clone()));v
+                        });
+                    }
+                    caption=format!("{}    {}",state.cached_names.get(&c.id).unwrap_or(&c.name),profile.description());
+                    sub=format!("{}   ·   {}",profile.location.as_deref().unwrap_or("地区未知"),profile.activity.as_deref().unwrap_or("拖动旋转，双击切换面部"));
+                }
+                let race=appearance["race"].as_u64().and_then(|n|u8::try_from(n).ok());
+                if let Some(sel)=selector.as_deref_mut(){
+                    sel.race=race;
+                    crate::preview::show(ui,stage,scene,sel,&appearance,false);
+                }
+                ui.painter().rect_stroke(stage,2.,(1.,egui::Color32::from_rgb(156,119,65)),egui::StrokeKind::Outside);
+                for (offset,text,size,color) in [(29.,caption,21.,crate::skin::GOLD),(60.,sub,16.,egui::Color32::LIGHT_GRAY)]{
+                    ui.painter().text(stage.center_bottom()+egui::vec2(0.,offset),egui::Align2::CENTER_CENTER,text,egui::FontId::proportional(size),color);
+                }
+                if let Some(s)=&skin.value{s.paint_selector(ui,panel,race,None);}
                 if !ctx.wants_keyboard_input() {
                     let direction=ctx.input(|i|if i.key_pressed(egui::Key::ArrowDown)||i.key_pressed(egui::Key::ArrowRight){1}else if i.key_pressed(egui::Key::ArrowUp)||i.key_pressed(egui::Key::ArrowLeft){-1}else{0});
                     if direction!=0 {let ids:Vec<_>=state.draft.connections.iter().map(|c|c.id.clone()).collect();if !ids.is_empty(){let current=ids.iter().position(|id|Some(id)==state.draft.selected_connection_id.as_ref()).unwrap_or(0);let next=(current as isize+direction).rem_euclid(ids.len() as isize) as usize;let _=state.draft.select_connection(&ids[next]);}}
                     if ctx.input(|i|i.key_pressed(egui::Key::Enter)){if let Some(id)=state.draft.selected_connection_id.clone(){action=Some(Action::Enter(id));}}
                 }
-                let layout=crate::skin::selector_layout(ui.max_rect().expand(24.));
-                if ui.scope_builder(egui::UiBuilder::new().max_rect(layout.manage),|ui|sized_button(ui,&skin.value,"管理角色",160.)).inner.clicked(){action=Some(Action::Manage);}
+                let layout=crate::skin::selector_layout(panel);
+                if !state.draft.connections.is_empty(){ui.scope_builder(egui::UiBuilder::new().max_rect(layout.manage.expand2(egui::vec2(90.,0.))),|ui|ui.horizontal(|ui|{
+                    if sized_button(ui,&skin.value,"创建角色",165.).clicked(){action=Some(Action::Create)}
+                    if sized_button(ui,&skin.value,"管理角色",165.).clicked(){action=Some(Action::Manage)}
+                }));}
                 for c in &state.draft.connections{resolver.request(&c.id,&c.status_url);}
                 let selected=state.draft.selected_connection_id.clone();
                 ui.scope_builder(egui::UiBuilder::new().max_rect(layout.list),|ui|{
@@ -157,18 +208,34 @@ pub fn settings_ui(
                         for c in state.draft.connections.clone(){
                             let name=state.cached_names.get(&c.id).unwrap_or(&c.name);
                             let profile=resolver.profile(&state.path,&c.id,&c.status_url).clone();
-                            let r=if let Some(skin)=&skin.value{skin.character_row(ui,name,&profile.description(),profile.location.as_deref().unwrap_or("地区未知"),selected.as_ref()==Some(&c.id))}else{ui.add_sized([340.,60.],egui::Button::new(name).selected(selected.as_ref()==Some(&c.id)))};
+                            let binding=state.hall.binding(&state.path,&c.status_url).label();
+                            let r=if let Some(skin)=&skin.value{skin.character_row(ui,name,&format!("{}    {}",profile.description(),binding),profile.location.as_deref().unwrap_or("地区未知"),selected.as_ref()==Some(&c.id))}else{ui.add_sized([340.,60.],egui::Button::new(name).selected(selected.as_ref()==Some(&c.id)))};
                             if r.clicked(){let _=state.draft.select_connection(&c.id);}
                             if r.double_clicked(){action=Some(Action::Enter(c.id.clone()));}
 
                         }
-                        if state.draft.connections.is_empty(){ui.label("尚未添加角色，请点击“管理角色”。");}
+                        if state.draft.connections.is_empty(){
+                            ui.add_space(106.);
+                            ui.vertical_centered(|ui|{
+                                ui.heading(egui::RichText::new("开始你的冒险").color(crate::skin::GOLD));
+                                ui.add_space(14.);
+                                if sized_button(ui,&skin.value,"创建新角色",232.).clicked(){action=Some(Action::Create)}
+                                if sized_button(ui,&skin.value,"导入已有角色",232.).clicked(){action=Some(Action::Import)}
+                                if sized_button(ui,&skin.value,"登录月影大厅",232.).clicked(){if let Err(e)=crate::guest::browse(""){state.message=e}}
+                                ui.add_space(18.);
+                                ui.label("已有账号？登录后复制角色地址，");
+                                ui.label("再选择「导入已有角色」。");
+                            });
+                        }
                     });
                     if let Some(skin)=&skin.value{skin.scroll_art(ui,scroll.inner_rect,scroll.content_size,scroll.state.offset);}
                     });
                 });
+                if selected.is_none(){
+                    if ui.scope_builder(egui::UiBuilder::new().max_rect(layout.enter),|ui|sized_button(ui,&skin.value,"桌宠设置",160.)).inner.clicked(){action=Some(Action::Preferences)}
+                }else{
                 let enter=ui.scope_builder(egui::UiBuilder::new().max_rect(layout.enter),|ui|ui.add_enabled_ui(selected.is_some(),|ui|sized_button(ui,&skin.value,"进入角色",160.)).inner).inner;
-                if enter.clicked(){if let Some(id)=selected{action=Some(Action::Enter(id));}}
+                if enter.clicked(){if let Some(id)=selected{action=Some(Action::Enter(id));}}}
                 if ui.scope_builder(egui::UiBuilder::new().max_rect(layout.exit),|ui|sized_button(ui,&skin.value,"退出",160.)).inner.on_hover_text("关闭应用").clicked(){action=Some(Action::Exit);}
             } else if state.page==UiPage::Management {
                 ui.heading(egui::RichText::new("管理角色").color(crate::skin::GOLD).size(25.));
@@ -214,14 +281,21 @@ pub fn settings_ui(
                                 &c.name
                             }
                         ));
-                        ui.label("完整 status URL");
+                        ui.label("只读角色地址（请勿公开）");
                         ui.horizontal(|ui|{
-                            let response=ui.add(egui::TextEdit::singleline(&mut c.status_url).desired_width((ui.available_width()-120.).max(180.)));
+                            let response=ui.add(egui::TextEdit::singleline(&mut c.status_url).password(true).hint_text("粘贴角色地址").desired_width((ui.available_width()-120.).max(180.)));
                             if response.changed(){c.name=crate::settings::provisional_name(&c.status_url);}
                             if response.lost_focus(){resolver.request(&c.id,&c.status_url);}
                             let testing=matches!(resolver.test_status(&c.id,&c.status_url),Some(crate::names::ConnectionTest::Testing));
                             if ui.add_enabled_ui(!testing,|ui|button(ui,&skin.value,if testing{"测试中…"}else{"测试连接"})).inner.clicked(){resolver.test_connection(&c.id,&c.status_url);}
                         });
+                        if !c.status_url.is_empty(){
+                            ui.horizontal(|ui|{
+                                if button(ui,&skin.value,"复制角色地址").clicked(){ui.ctx().copy_text(c.status_url.clone());state.message="已复制只读地址，请勿公开。".into()}
+                                if button(ui,&skin.value,"打开月影大厅").clicked(){if let Err(e)=crate::guest::browse(""){state.message=e}}
+                            });
+                            binding_panel(ui,&skin.value,&mut state.hall,&state.path,&c.status_url);
+                        }
                         if let Some(status)=resolver.test_status(&c.id,&c.status_url){
                             let (color,text)=match status{
                                 crate::names::ConnectionTest::Testing=>(crate::skin::GOLD,"正在测试连接…".to_owned()),
@@ -244,7 +318,7 @@ pub fn settings_ui(
                     ui.label(format!("当前角色：{}",frame.0["character"].as_str().unwrap_or("未连接")));
                     if button(ui,&skin.value,"选择角色").clicked(){action=Some(Action::SelectRole);}
                 });
-                cache_controls(ui, &skin.value, &mut state);
+                cache_controls(ui, &skin.value, state);
                 let settings_scroll=egui::ScrollArea::vertical().id_salt("settings-management-scroll").max_height((ui.available_height()-65.).max(120.)).auto_shrink([false,false]).show(ui,|ui|{
                 section(ui,"显示与性能");
                 checkbox(ui,&skin.value,&mut state.draft.power_saving_idle,"自定义省电待机");
@@ -348,7 +422,9 @@ pub fn settings_ui(
                 ui.add_space(8.0);
                 ui.label(egui::RichText::new(format!("界面素材未加载：{error}")).color(egui::Color32::LIGHT_RED));
             }
-            if !state.message.is_empty() {
+            if !state.message.is_empty() && state.page==UiPage::Selector {
+                ui.painter().text(egui::pos2(300.,ui.max_rect().bottom()-9.),egui::Align2::CENTER_CENTER,&state.message,egui::FontId::proportional(14.),egui::Color32::LIGHT_RED);
+            } else if !state.message.is_empty() {
                 ui.add_space(8.0);
                 ui.label(egui::RichText::new(&state.message).color(crate::skin::GOLD));
             }
@@ -385,7 +461,33 @@ pub fn settings_ui(
             action = Some(Action::Navigate(crate::SelectorNavigation::Stay));
         }
     }
+    if state.confirm_removal {
+        let response = egui::Modal::new(egui::Id::new("lost-guest-warning"))
+            .frame(
+                egui::Frame::window(&ctx.style())
+                    .fill(egui::Color32::from_rgb(31, 23, 18))
+                    .inner_margin(24.),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(435.);
+                ui.heading("要移除未绑定的角色吗？");
+                ui.label("移除或替换地址后，可能无法找回未绑定的角色。建议先取消修改并绑定账号。");
+                ui.horizontal(|ui| {
+                    if button(ui, &skin.value, "保留角色").clicked() {
+                        state.confirm_removal = false;
+                    }
+                    if button(ui, &skin.value, "仍然保存").clicked() {
+                        state.confirm_removal = false;
+                        action = Some(Action::ConfirmRemoval);
+                    }
+                });
+            });
+        if response.should_close() {
+            state.confirm_removal = false;
+        }
+    }
     match action {
+        Some(Action::Preferences) => state.open_settings(false),
         Some(Action::SelectRole) => state.request_selector(),
         Some(Action::Navigate(choice)) => {
             if let Err(e) = state.finish_selector_request(choice) {
@@ -398,11 +500,32 @@ pub fn settings_ui(
                 state.message = e;
             }
         }
-        Some(Action::Manage) => {
-            state.open_settings(true);
-            state.page = UiPage::Management;
+        Some(Action::Create) => {
+            state.message.clear();
+            if state.resources_ready && state.settings.data_dir == state.active_data_dir {
+                state.hall.open(&state.path);
+                state.page = UiPage::Create;
+            } else {
+                state.open_settings(false);
+                state.message = "请先设置资源目录并重启，再创建角色。".into();
+            }
         }
-        Some(Action::SaveRoles) => {
+        Some(Action::Manage | Action::Import) => {
+            state.message.clear();
+            state.hall.error.clear();
+            state.page = UiPage::Management;
+            if matches!(action, Some(Action::Import)) {
+                add_blank(&mut state.draft)
+            }
+        }
+        Some(Action::SaveRoles)
+            if state
+                .hall
+                .removed_guest(&state.path, &state.settings, &state.draft) =>
+        {
+            state.confirm_removal = true;
+        }
+        Some(Action::SaveRoles | Action::ConfirmRemoval) => {
             if let Err(e) = state.save_roles() {
                 state.message = e;
             } else {
@@ -416,13 +539,8 @@ pub fn settings_ui(
             state.open_settings(true);
         }
         Some(Action::Add) => {
-            match state.draft.add_connection(
-                String::new(),
-                "http://127.0.0.1:20001/status?view=companion".into(),
-            ) {
-                Ok(_) => state.message.clear(),
-                Err(e) => state.message = e,
-            }
+            add_blank(&mut state.draft);
+            state.message.clear();
         }
         Some(Action::Remove) => {
             if let Some(id) = state.draft.selected_connection_id.clone() {
@@ -539,5 +657,112 @@ fn cache_controls(ui: &mut egui::Ui, skin: &Option<crate::skin::WowSkin>, state:
             state.message.clear();
             state.cache.start();
         }
+    }
+}
+
+fn add_blank(draft: &mut crate::settings::Settings) {
+    if let Ok(id) = draft.add_connection("新角色".into(), "https://localhost/status".into()) {
+        let c = draft.connections.iter_mut().find(|c| c.id == id).unwrap();
+        c.status_url.clear();
+        draft.status_url.clear();
+    }
+}
+fn binding_panel(
+    ui: &mut egui::Ui,
+    skin: &Option<crate::skin::WowSkin>,
+    hall: &mut crate::guest::Hall,
+    path: &std::path::Path,
+    url: &str,
+) {
+    hall.poll(path, url);
+    let busy = hall.busy();
+    let b = hall.binding(path, url);
+    let mut next = None;
+    ui.separator();
+    ui.label(egui::RichText::new(format!("账号归属    {}", b.label())).color(crate::skin::GOLD));
+    ui.add_enabled_ui(!busy, |ui| match b.state.as_str() {
+        "guest" => {
+            ui.label("换机或移除连接前请先绑定账号，否则可能无法找回角色。");
+            ui.horizontal(|ui| {
+                if button(ui, skin, "绑定账号").clicked() {
+                    next = Some(("claim", true))
+                }
+                if button(ui, skin, "获取认领码").clicked() {
+                    next = Some(("claim", false))
+                }
+            });
+        }
+        "waiting" => {
+            let remain = b.remaining();
+            ui.label(format!(
+                "在月影大厅登录并认领，再回到这里确认。剩余 {} 分 {:02} 秒",
+                remain / 60,
+                remain % 60
+            ));
+            ui.horizontal_wrapped(|ui| {
+                if !b.code.is_empty() {
+                    ui.label(
+                        egui::RichText::new(&b.code)
+                            .size(20.)
+                            .color(crate::skin::GOLD),
+                    );
+                    if button(ui, skin, "复制认领码").clicked() {
+                        ui.ctx().copy_text(b.code.clone())
+                    }
+                    if button(ui, skin, "前往绑定").clicked() {
+                        let _ = crate::guest::browse(&format!("#claim={}", b.code));
+                    }
+                }
+                if button(ui, skin, "重新生成").clicked() {
+                    next = Some(("claim", false))
+                }
+                if button(ui, skin, "取消").clicked() {
+                    next = Some(("cancel", false))
+                }
+            });
+        }
+        "pending" => {
+            let check = b
+                .request_id
+                .get(..6)
+                .unwrap_or_default()
+                .to_ascii_uppercase();
+            ui.label(format!(
+                "申请账号  {}     核对码  {}     剩余 {} 秒",
+                b.account,
+                check,
+                b.remaining()
+            ));
+            ui.colored_label(
+                egui::Color32::LIGHT_RED,
+                "请核对网页上的账号和核对码。绑定后不可重复认领。",
+            );
+            ui.horizontal(|ui| {
+                if button(ui, skin, "确认绑定").clicked() {
+                    next = Some(("confirm", false))
+                }
+                if button(ui, skin, "拒绝申请").clicked() {
+                    next = Some(("cancel", false))
+                }
+            });
+        }
+        "bound" => {
+            ui.label("角色已保存在月影大厅。你可以在其他设备登录后复制角色地址。");
+        }
+        _ => {
+            ui.label("导入的地址仅供查看。认领需在创建角色的设备上操作。");
+        }
+    });
+    if busy {
+        ui.spinner();
+    }
+    if !hall.error.is_empty() && hall.error_url == url {
+        ui.colored_label(egui::Color32::LIGHT_RED, &hall.error);
+        if button(ui, skin, "刷新绑定进度").clicked() {
+            next = Some(("status", false))
+        }
+    }
+    if let Some((op, launch)) = next {
+        hall.control(url, op, launch)
     }
 }

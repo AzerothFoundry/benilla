@@ -180,7 +180,13 @@ impl Settings {
         let folder = path.parent().ok_or("配置路径无效")?.join("backups");
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         let backup = folder.join(format!("settings-v{version}-{}.json", unique()));
-        let mut file = OpenOptions::new()
+        let mut options = OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
             .create_new(true)
             .write(true)
             .open(backup)
@@ -557,7 +563,7 @@ fn cache_path(config: &Path, id: &str) -> Result<PathBuf, String> {
         .join("appearances")
         .join(format!("{id}.json")))
 }
-fn transaction_lock(path: &Path) -> Result<File, String> {
+pub(crate) fn transaction_lock(path: &Path) -> Result<File, String> {
     let parent = path.parent().ok_or("配置路径无效")?;
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let lock = OpenOptions::new()
@@ -582,10 +588,16 @@ pub(crate) fn write_locked(path: &Path, value: &impl Serialize) -> Result<(), St
     let _lock = transaction_lock(path)?;
     write_atomic(path, value)
 }
-fn write_atomic(path: &Path, value: &impl Serialize) -> Result<(), String> {
+pub(crate) fn write_atomic(path: &Path, value: &impl Serialize) -> Result<(), String> {
     let tmp = path.with_extension(format!("json.{}.tmp", unique()));
     let result = (|| {
-        let mut file = OpenOptions::new()
+        let mut options = OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
             .create_new(true)
             .write(true)
             .open(&tmp)

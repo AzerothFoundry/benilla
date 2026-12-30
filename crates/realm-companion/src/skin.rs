@@ -50,7 +50,8 @@ pub struct WowSkin {
     role_highlight: TextureHandle,
     selector_background: TextureHandle,
     selector_border: TextureHandle,
-    selector_logo: Option<TextureHandle>,
+    pub create: std::collections::HashMap<String, TextureHandle>,
+    pub selector_logo: Option<TextureHandle>,
     selector_horde: Option<TextureHandle>,
     selector_alliance: Option<TextureHandle>,
     check_up: TextureHandle,
@@ -131,6 +132,46 @@ impl WowSkin {
         }
         Ok(Self {
             loading_bar,
+            create: [
+                (
+                    "CharacterCreate",
+                    &[
+                        "UI-CharacterCreate-Races",
+                        "UI-CharacterCreate-Classes",
+                        "UI-CharacterCreate-Gender",
+                        "UI-CharacterCreate-Factions",
+                        "UI-CharacterCreate-Background",
+                        "UI-CharacterCreate-OuterBorder",
+                        "UI-CharacterCreate-Banners",
+                        "UI-CharacterCreate-IconShadow",
+                        "CharacterCreate-LabelFrame",
+                        "UI-RotationRight-Big-Up",
+                        "UI-RotationRight-Big-Down",
+                    ][..],
+                ),
+                (
+                    "Common",
+                    &[
+                        "Glue-Panel-Button-Up",
+                        "Glue-Panel-Button-Down",
+                        "Glue-Panel-Button-Disabled",
+                        "TextPanel-Border",
+                        "Glue-LeftArrow-Button-Up",
+                        "Glue-LeftArrow-Button-Down",
+                        "Glue-RightArrow-Button-Up",
+                        "Glue-RightArrow-Button-Down",
+                    ][..],
+                ),
+            ]
+            .into_iter()
+            .flat_map(|(group, entries)| {
+                entries.iter().filter_map(move |name| {
+                    texture(&format!(r"Interface\Glues\{group}\{name}"))
+                        .ok()
+                        .map(|t| (name.to_string(), t))
+                })
+            })
+            .collect(),
             selector_logo: texture("Interface\\Glues\\Common\\Glues-WoW-Logo").ok(),
             selector_horde: texture("Interface\\PvPRankBadges\\PvPRankHorde").ok(),
             selector_alliance: texture("Interface\\PvPRankBadges\\PvPRankAlliance").ok(),
@@ -437,6 +478,36 @@ impl WowSkin {
             16.,
             Color32::from_rgba_unmultiplied(23, 23, 23, 217),
             Color32::from_rgb(204, 204, 204),
+        );
+    }
+    pub fn create_panel(&self, ui: &egui::Ui, r: Rect, horde: bool, name: bool) {
+        let bg = if name {
+            Color32::from_rgba_unmultiplied(11, 10, 27, 225)
+        } else if horde {
+            Color32::from_rgba_unmultiplied(48, 13, 13, 207)
+        } else {
+            Color32::from_rgba_unmultiplied(23, 23, 48, 207)
+        };
+        let edge = if name { 16. } else { 32. };
+        let border = if name {
+            &self.selector_border
+        } else {
+            self.create
+                .get("TextPanel-Border")
+                .unwrap_or(&self.selector_border)
+        };
+        let fill = Rect::from_min_max(r.min + Vec2::new(8., 4.), r.max - Vec2::new(5., 7.));
+        ui.painter().rect_filled(fill, 4., bg);
+        self.paint_backdrop(
+            ui,
+            r,
+            fill,
+            &self.selector_background,
+            border,
+            edge,
+            edge,
+            Color32::TRANSPARENT,
+            Color32::from_gray(180),
         );
     }
     pub fn character_row(

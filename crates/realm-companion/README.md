@@ -1,6 +1,14 @@
 # Realm Companion
 
-A read-only desktop avatar for realm-agent. It reads a complete HTTP status URL, discovers SSE automatically, and renders your character from your own WoW 1.12.1 install. It does not log in to the game or control the character.
+A desktop avatar for Realm Companion Web and realm-agent. It renders characters with the local 1.12.1 installation. Guest creation and account binding use the Companion platform. Game connections remain read-only.
+
+## Create and bind a companion (0.5.0)
+
+With resources ready, select **选择角色 → 创建角色**. Choose a race, sex and class, adjust appearance, then enter a name and press **同意**. Drag the character to rotate, scroll to zoom or double-click to switch between full and close views. Right-click the name field for suggestions. **后退** leaves without submitting. The app resumes a pending submission with the same device credential after an interrupted request.
+
+**选择角色 → 管理角色 → 绑定账号** opens the hall in your browser. Sign in or register, check the role and request a binding. Compare the six-character verification value on both screens before approving on the desktop. For a different browser, **获取认领码** produces a one-use code valid for ten minutes. Do this before removing a guest or replacing the machine. A read URL cannot recover ownership. Keep the configuration directory private, including the guest receipts and any pending request.
+
+The default hall is https://wow.zhiliyouxian.com. To test with a disposable loopback service, set REALM_COMPANION_LOCAL_PORT and an isolated REALM_COMPANION_CONFIG. Run `cargo test --release -p realm-companion local_hall_round_trip -- --ignored` only against that disposable server. The test creates one guest and one account. Use `--create-role`, `--select-role` or `--manage-roles` to open a specific screen.
 
 ```sh
 cargo run --release -p realm-companion -- --data /path/to/WoW/Data \
@@ -19,7 +27,7 @@ For the current saved configuration use `realm-companion --cache-build`, `--cach
 
 ## Connections and startup
 
-Adding a connection requires only a URL. Character names are read from status in the background and saved automatically; until known, the host/port is shown. Settings allows adding, editing URLs, removing, selecting, and saving connections. With one connection, startup connects directly. With multiple connections, startup opens character selection, remembers the last highlighted character, and waits for a double-click or **进入角色**. Existing windows keep their own connection when another window changes the shared last selection. Deleting an entry does not terminate a different window already using it.
+Adding a connection requires only a URL. Character names are read from status in the background and saved automatically; until known, the host/port is shown. Settings allows adding, editing URLs, removing, selecting, and saving connections. Startup resumes the last selected connection. A new profile opens the selector after resource setup. Double-click a row or use **进入角色** to switch. Existing windows keep their own connection when another window changes the shared last selection. Deleting an entry does not terminate a different window already using it.
 
 Enter a status JSON URL, e.g. `/status?view=companion`. Pasting the known `/companion/events` URL is corrected to its sibling status endpoint while preserving reverse-proxy prefixes and other query parameters. The SSE address is discovered through `companion_events_url`.
 

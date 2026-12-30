@@ -13,6 +13,10 @@ use std::{
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub(crate) struct RoleProfile {
+    #[serde(skip)]
+    pub appearance: serde_json::Value,
+    #[serde(skip)]
+    pub activity: Option<String>,
     pub race: Option<u8>,
     pub class_id: Option<u8>,
     pub level: Option<u32>,
@@ -312,7 +316,7 @@ fn fetch_profile(client: &ureq::Agent, url: &str) -> Result<(String, RoleProfile
     let response = client
         .get(target.as_str())
         .call()
-        .map_err(|e| e.to_string())?;
+        .map_err(crate::poller::connection_error)?;
     if response
         .header("Content-Type")
         .is_some_and(|s| s.starts_with("text/event-stream"))
@@ -361,6 +365,8 @@ fn fetch_profile(client: &ureq::Agent, url: &str) -> Result<(String, RoleProfile
     Ok((
         name,
         RoleProfile {
+            appearance: value["appearance"].clone(),
+            activity: value["activity"].as_str().map(str::to_owned),
             race,
             class_id,
             level,

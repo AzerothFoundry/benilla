@@ -161,7 +161,7 @@ fn fetch_status_with_deadline(
         .timeout(deadline)
         .set("Accept", "application/json")
         .call()
-        .map_err(|e| format!("连接失败：{e}"))?;
+        .map_err(connection_error)?;
     if response.header("Content-Type").is_some_and(|h| {
         h.split(';')
             .next()
@@ -206,7 +206,7 @@ fn read_events(
         .get(url)
         .set("Accept", "text/event-stream")
         .call()
-        .map_err(|e| e.to_string())?;
+        .map_err(connection_error)?;
     if !response
         .header("Content-Type")
         .is_some_and(|h| h.starts_with("text/event-stream"))
@@ -856,5 +856,13 @@ mod fallback_tests {
         });
         assert_eq!(p.latest.lock().unwrap().as_ref().unwrap().0, 1);
         shutdown(p);
+    }
+}
+
+// ureq's Display includes the full read credential, even for HTTP errors.
+pub(crate) fn connection_error(e: ureq::Error) -> String {
+    match e {
+        ureq::Error::Status(code, _) => format!("连接失败：HTTP {code}"),
+        ureq::Error::Transport(t) => format!("连接失败：{:?}", t.kind()),
     }
 }

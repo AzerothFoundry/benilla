@@ -115,6 +115,9 @@ fn update(
     }
 }
 fn dialogue(animation: u16, request: u64) -> &'static str {
+    if animation == 67 && request & (1u64 << 62) != 0 {
+        return "很高兴认识你！";
+    }
     let lines = match animation {
         60 => ["欢迎你呀～", "见到你真好。"],
         64 => ["恭喜，太棒了！", "值得庆祝！"],

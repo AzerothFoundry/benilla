@@ -109,7 +109,7 @@ fn spaces(_main_thread: bevy::ecs::system::NonSendMarker, ui: Res<UiState>) {
                 }
             } else if matches!(
                 title.as_str(),
-                "设置" | "桌宠设置" | "选择角色" | "管理角色"
+                "设置" | "桌宠设置" | "选择角色" | "管理角色" | "创建角色"
             ) {
                 next.remove(Behavior::CanJoinAllSpaces);
                 next.insert(Behavior::MoveToActiveSpace);

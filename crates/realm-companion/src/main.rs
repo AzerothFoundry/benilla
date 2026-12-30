@@ -1,7 +1,10 @@
 mod cache;
 mod cache_pack;
 mod cache_plan;
+mod creator;
 mod emote_audio;
+mod guest;
+mod heritage;
 mod hit_test;
 mod icon;
 mod interaction;
@@ -12,6 +15,7 @@ mod native_wake;
 mod performance;
 mod poller;
 mod presentation;
+mod preview;
 mod render_cleanup;
 mod render_output;
 mod skin;
@@ -41,6 +45,7 @@ use std::{
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum UiPage {
+    Create,
     Selector,
     Management,
     #[default]
@@ -56,6 +61,7 @@ impl UiPage {
     fn title(self) -> &'static str {
         match self {
             Self::Selector => "选择角色",
+            Self::Create => "创建角色",
             Self::Management => "管理角色",
             Self::Settings => "设置",
         }
@@ -63,8 +69,9 @@ impl UiPage {
 }
 fn panel_geometry(page: UiPage, available: Option<Vec2>) -> (Vec2, f32) {
     let base = match page {
-        UiPage::Selector => Vec2::new(450., 800.),
-        UiPage::Management => Vec2::new(760., 420.),
+        UiPage::Selector => Vec2::new(1040., 800.),
+        UiPage::Create => Vec2::new(1365., 768.),
+        UiPage::Management => Vec2::new(760., 568.),
         UiPage::Settings => Vec2::new(760., 680.),
     };
     let scale = available
@@ -78,6 +85,8 @@ fn panel_geometry(page: UiPage, available: Option<Vec2>) -> (Vec2, f32) {
 }
 #[derive(Resource, Default)]
 struct UiState {
+    hall: guest::Hall,
+    confirm_removal: bool,
     cache: cache::CacheUi,
     settings: Settings,
     draft: Settings,
@@ -144,6 +153,8 @@ fn main() -> AppExit {
     let mut open = !setup_message.is_empty();
     let mut explicit_url = false;
     let mut manage_roles = false;
+    let mut create_role = false;
+    let mut select_role = false;
     let mut settings_requested = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -186,6 +197,8 @@ fn main() -> AppExit {
                 open = true;
                 settings_requested = true;
             }
+            "--create-role" => create_role = true,
+            "--select-role" => select_role = true,
             "--manage-roles" => {
                 open = true;
                 manage_roles = true;
@@ -218,7 +231,7 @@ fn main() -> AppExit {
             }
             "--help" => {
                 println!(
-                    "realm-companion [--settings | --manage-roles] [--url FULL_STATUS_URL] [--data WOW_DATA_DIRECTORY] [--check-data DIRECTORY] [--cache-build | --cache-status | --cache-clear]\nRight click / F2: settings; left drag: move. Settings persist in {}",
+                    "realm-companion [--settings | --manage-roles | --select-role | --create-role] [--url FULL_STATUS_URL] [--data WOW_DATA_DIRECTORY] [--check-data DIRECTORY] [--cache-build | --cache-status | --cache-clear]\nRight click / F2: settings; left drag: move. Settings persist in {}",
                     path.display()
                 );
                 return AppExit::Success;
@@ -242,10 +255,16 @@ fn main() -> AppExit {
         setup_message = e;
         open = true;
     }
+    // Keep the legacy default for --url and existing configurations only.
+    if !path.exists() && !explicit_url {
+        settings.connections.clear();
+        settings.selected_connection_id = None;
+        settings.status_url.clear();
+    }
     let chooser = manage_roles
-        || (!settings_requested
-            && ((!explicit_url && settings.connections.len() > 1)
-                || settings.connections.is_empty()));
+        || create_role
+        || select_role
+        || (!settings_requested && !explicit_url && settings.active_connection().is_none());
     open |= chooser;
     let active_connection_id = if chooser {
         None
@@ -408,7 +427,13 @@ fn main() -> AppExit {
     }
     app.insert_resource(resolver);
     let restart_requested = Arc::new(AtomicBool::new(false));
+    let mut hall = guest::Hall::default();
+    if create_role && render_enabled {
+        hall.open(&path);
+    }
     app.insert_resource(UiState {
+        hall,
+        confirm_removal: false,
         cache,
         restart_requested: Arc::clone(&restart_requested),
         resources_ready: render_enabled,
@@ -417,6 +442,8 @@ fn main() -> AppExit {
             UiPage::Management
         } else if !render_enabled {
             UiPage::Settings
+        } else if create_role {
+            UiPage::Create
         } else if chooser {
             UiPage::Selector
         } else {
@@ -811,7 +838,10 @@ fn settings_window_controls(
     }
     for event in close.read() {
         if event.window == id {
-            if ui.page == UiPage::Management {
+            if matches!(ui.page, UiPage::Management | UiPage::Create) {
+                if ui.hall.creating() {
+                    continue;
+                }
                 ui.open_settings(true);
                 continue;
             }
@@ -850,7 +880,19 @@ fn apply_local_actions(
     mut frame: ResMut<CompanionFrame>,
     mut interaction: ResMut<Interaction>,
     mut gesture: ResMut<benilla_app::companion_renderer::CompanionLocalGesture>,
+    mut ui: ResMut<UiState>,
+    reveal: Res<presentation::Reveal>,
+    time: Res<Time>,
 ) {
+    if ui.hall.welcome && reveal.shown && frame.0["connected"] == true {
+        ui.hall.welcome = false;
+        if dance_allowed(&frame.0) {
+            interaction.dancing = true;
+            interaction.request = (1u64 << 62) | (time.elapsed_secs_f64() * 1000.) as u64;
+            gesture.selected = Some(67);
+            gesture.selected_request = interaction.request;
+        }
+    }
     if frame.0["_local_preview"] == true {
         frame.0["animation"]["sleeping"] =
             settings::offline_sleeping(presentation::local_hour()).into();
@@ -950,8 +992,17 @@ impl UiState {
         Ok(())
     }
     fn open_settings(&mut self, chooser: bool) {
+        self.confirm_removal = false;
+        if self.hall.creating() {
+            return;
+        }
         self.pending_select = false;
-        if let Ok(latest) = Settings::load(&self.path) {
+        if let Some(latest) = self
+            .path
+            .exists()
+            .then(|| Settings::load(&self.path).ok())
+            .flatten()
+        {
             self.settings.connections = latest.connections;
             self.settings.selected_connection_id = match self.active_connection_id.as_ref() {
                 Some(id) if self.settings.connections.iter().any(|c| &c.id == id) => {
@@ -1064,6 +1115,7 @@ impl UiState {
             self.draft = self.settings.clone();
             return Ok(());
         }
+        self.hall.welcome = false;
         self.active_connection_id = Some(id.into());
         self.active_url = connection.status_url.clone();
         frame.0 = presentation::preview(Settings::load_cached_appearance_for(
@@ -1184,6 +1236,9 @@ mod local_gesture_tests {
         gesture.finished = interaction.request;
         app.insert_resource(interaction)
             .insert_resource(gesture)
+            .init_resource::<UiState>()
+            .init_resource::<Time>()
+            .init_resource::<presentation::Reveal>()
             .add_systems(Update, apply_local_actions);
         app.update();
         assert!(!app.world().resource::<Interaction>().dancing);
@@ -1343,13 +1398,13 @@ mod page_boundary_tests {
         std::fs::remove_dir_all(ui.path.parent().unwrap()).unwrap();
     }
     #[test]
-    fn portrait_window_and_controls_scale_together_on_small_monitors() {
+    fn selector_and_controls_scale_together_on_small_monitors() {
         let (size, scale) = panel_geometry(UiPage::Selector, Some(Vec2::new(1920., 1080.)));
-        assert_eq!(size, Vec2::new(450., 800.));
+        assert_eq!(size, Vec2::new(1040., 800.));
         assert_eq!(scale, 1.);
         let (size, scale) = panel_geometry(UiPage::Selector, Some(Vec2::new(1024., 768.)));
         assert!(scale < 1.);
-        assert!((size.x / size.y - 9. / 16.).abs() < 0.001);
+        assert!((size.x / size.y - 1040. / 800.).abs() < 0.001);
         assert!(size.y <= 648.);
         assert!((size.y / scale - 800.).abs() < 0.001);
     }
