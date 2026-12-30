@@ -1,3 +1,6 @@
+mod cache;
+mod cache_pack;
+mod cache_plan;
 mod emote_audio;
 mod hit_test;
 mod icon;
@@ -75,6 +78,7 @@ fn panel_geometry(page: UiPage, available: Option<Vec2>) -> (Vec2, f32) {
 }
 #[derive(Resource, Default)]
 struct UiState {
+    cache: cache::CacheUi,
     settings: Settings,
     draft: Settings,
     path: PathBuf,
@@ -113,10 +117,16 @@ fn main() -> AppExit {
         }
     }
     let path = settings::config_path();
+    let mut cache_action = None;
     let read_only_cli = std::env::args().any(|arg| {
         matches!(
             arg.as_str(),
-            "--export-app-icon" | "--check-data" | "--help"
+            "--export-app-icon"
+                | "--check-data"
+                | "--help"
+                | "--cache-build"
+                | "--cache-status"
+                | "--cache-clear"
         )
     });
     let loaded = if read_only_cli {
@@ -138,6 +148,7 @@ fn main() -> AppExit {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--cache-build" | "--cache-status" | "--cache-clear" => cache_action = Some(arg),
             "--check-data" => {
                 let Some(directory) = args.next() else {
                     eprintln!("--check-data requires a WoW Data directory");
@@ -154,12 +165,17 @@ fn main() -> AppExit {
                 return AppExit::Success;
             }
             "--export-app-icon" => {
-                let Some(path) = args.next() else {
+                let Some(destination) = args.next() else {
                     return AppExit::error();
                 };
                 if let Err(e) = icon::export(
-                    std::path::Path::new(&settings.data_dir),
-                    std::path::Path::new(&path),
+                    std::path::Path::new(
+                        cache::CacheUi::runtime(&path, &settings.data_dir)
+                            .mounted
+                            .as_deref()
+                            .unwrap_or(&settings.data_dir),
+                    ),
+                    std::path::Path::new(&destination),
                 ) {
                     eprintln!("{e}");
                     return AppExit::error();
@@ -201,7 +217,10 @@ fn main() -> AppExit {
                 }
             }
             "--help" => {
-                println!("realm-companion [--settings | --manage-roles] [--url FULL_STATUS_URL] [--data WOW_DATA_DIRECTORY] [--check-data DIRECTORY]\nRight click / F2: settings; left drag: move. Settings persist in {}",path.display());
+                println!(
+                    "realm-companion [--settings | --manage-roles] [--url FULL_STATUS_URL] [--data WOW_DATA_DIRECTORY] [--check-data DIRECTORY] [--cache-build | --cache-status | --cache-clear]\nRight click / F2: settings; left drag: move. Settings persist in {}",
+                    path.display()
+                );
                 return AppExit::Success;
             }
             _ => {
@@ -209,6 +228,15 @@ fn main() -> AppExit {
                 return AppExit::error();
             }
         }
+    }
+    if let Some(action) = cache_action {
+        return match cache::cli(&action, &path, &settings.data_dir) {
+            Ok(()) => AppExit::Success,
+            Err(e) => {
+                eprintln!("{e:#}");
+                AppExit::error()
+            }
+        };
     }
     if let Err(e) = settings.validate() {
         setup_message = e;
@@ -231,7 +259,13 @@ fn main() -> AppExit {
     };
     let cached = settings.load_cached_appearance(&path).ok().flatten();
     let cached_names = connection_names(&settings, &path);
-    let data = PathBuf::from(&settings.data_dir);
+    let cache = cache::CacheUi::runtime(&path, &settings.data_dir);
+    let resolved = cache
+        .mounted
+        .as_deref()
+        .unwrap_or(&settings.data_dir)
+        .to_owned();
+    let data = PathBuf::from(&resolved);
     let mut app = App::new();
     app.init_resource::<benilla_app::companion_renderer::CompanionLocalGesture>();
     app.insert_resource(ClearColor(Color::NONE));
@@ -368,13 +402,14 @@ fn main() -> AppExit {
         },
     );
     let mut resolver = names::NameResolver::default();
-    resolver.set_data_dir(&settings.data_dir);
+    resolver.set_data_dir(&resolved);
     for c in &settings.connections {
         resolver.request(&c.id, &c.status_url);
     }
     app.insert_resource(resolver);
     let restart_requested = Arc::new(AtomicBool::new(false));
     app.insert_resource(UiState {
+        cache,
         restart_requested: Arc::clone(&restart_requested),
         resources_ready: render_enabled,
         draft: settings.clone(),
@@ -411,6 +446,7 @@ fn main() -> AppExit {
     app.add_systems(
         Update,
         (
+            update_cache,
             poll_status,
             names::updates,
             window_controls,
@@ -837,7 +873,7 @@ fn load_skin(mut contexts: EguiContexts, ui: Res<UiState>, mut skin: ResMut<Skin
     if !skin.attempted {
         let ctx = contexts.ctx_mut()?;
         skin.attempted = true;
-        match skin::WowSkin::load(std::path::Path::new(&ui.active_data_dir), ctx) {
+        match skin::WowSkin::load(std::path::Path::new(ui.asset_dir()), ctx) {
             Ok(value) => {
                 value.apply(ctx);
                 skin.value = Some(value);
@@ -869,7 +905,17 @@ fn connection_names(
         })
         .collect()
 }
+fn update_cache(mut ui: ResMut<UiState>) {
+    let ui = ui.bypass_change_detection();
+    ui.cache.poll(&ui.settings.data_dir);
+}
 impl UiState {
+    fn asset_dir(&self) -> &str {
+        self.cache
+            .mounted
+            .as_deref()
+            .unwrap_or(&self.active_data_dir)
+    }
     fn preview_settings(&self) -> &Settings {
         if self.open && self.page == UiPage::Settings {
             &self.draft
@@ -989,7 +1035,10 @@ impl UiState {
     ) -> Result<(), String> {
         if !self.resources_ready {
             self.open_settings(false);
-            return Err(format!("资源目录尚未成功加载：{}。请选择直接包含 patch.MPQ 等文件的 Data 目录，保存并重启后再进入角色。", self.active_data_dir));
+            return Err(format!(
+                "资源目录尚未成功加载：{}。请选择直接包含 patch.MPQ 等文件的 Data 目录，保存并重启后再进入角色。",
+                self.active_data_dir
+            ));
         }
         if self.settings.data_dir != self.active_data_dir {
             self.open_settings(false);

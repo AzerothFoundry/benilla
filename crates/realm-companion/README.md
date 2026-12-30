@@ -9,6 +9,14 @@ cargo run --release -p realm-companion -- --data /path/to/WoW/Data \
 
 On macOS use the menu-bar icon: the class icon → **设置…** or **选择角色…**. Right-click/F2 also opens settings. Left-drag moves the avatar. Settings is an independent window centered on the active desktop; there is no settings button drawn over the avatar. Multiple instances are supported, and each exits through its own menu or selection-page Exit action.
 
+## Local resource cache
+
+Open **设置 → 资源管理**. Paste the original Data folder path and choose **保存并提取**. With the directory already saved, use **提取资源** or **重新提取**. The blue loading bar shows extraction followed by verification. Restart after extraction to use the cache. Keep the configured path unchanged even if the game is offline. This caches local assets including mounts, equipment, models and audio. Live status still requires a connection.
+
+Each configuration owns a sibling directory such as `settings.resources-v1`. Extraction checks the new archives against the source before switching generations. Retry with the original Data directory available if extraction fails. To return to the game files, reconnect the original directory, clear the cache in settings and restart. Old files are reclaimed once readers exit. Rebuild after changing game patches.
+
+For the current saved configuration use `realm-companion --cache-build`, `--cache-status` or `--cache-clear`. Status returns a nonzero exit code when no usable cache is mounted. The generated archives stay on the local machine.
+
 ## Connections and startup
 
 Adding a connection requires only a URL. Character names are read from status in the background and saved automatically; until known, the host/port is shown. Settings allows adding, editing URLs, removing, selecting, and saving connections. With one connection, startup connects directly. With multiple connections, startup opens character selection, remembers the last highlighted character, and waits for a double-click or **进入角色**. Existing windows keep their own connection when another window changes the shared last selection. Deleting an entry does not terminate a different window already using it.
@@ -44,10 +52,10 @@ The desktop entry uses synchronous rendering to avoid a measured shutdown wait i
 ## macOS bundle
 
 ```sh
-crates/realm-companion/scripts/package-macos.sh '/path/to/Realm Companion.app'
+crates/realm-companion/scripts/package-dmg.sh '/path/to/Realm Companion.dmg'
 ```
 
-The bundle contains the program. Local packaging may include the operator's generated application icon; runtime models and UI assets still come from the local game install. The runtime log is `~/Library/Application Support/AzerothFoundry/companion/run/app.log`. Linux/Windows have not been runtime-verified.
+The disk image contains the app and an Applications shortcut. Set `COMPANION_ICON_PNG` or use the locally generated icon. Packaging requires an icon. Runtime models and UI assets load from the user's local cache or game install. Use `package-macos.sh` for an app bundle alone. The runtime log is `~/Library/Application Support/AzerothFoundry/companion/run/app.log`. Linux/Windows have not been runtime-verified.
 
 ## Visual-effect preferences
 
@@ -128,3 +136,5 @@ The Windows targets are `x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc`. 
 Windows DirectComposition uses `PreMultiplied` together with the premultiplied surface shader branch. The former `PostMultiplied` mode selected DXGI straight alpha and failed swapchain creation on a reported Windows11/NVIDIA device. Startup logs identify the build, target and alpha mode. Optional `--swapchain-check <exe>` packaging includes a small native DXGI diagnostic that compares straight/premultiplied alpha and swap effects without loading game data.
 
 The current acceptance scope is Windows10/11 x64. Companion render cleanup drops orphaned `ViewTarget`s after camera deactivation and before surface reconfiguration, covering hidden/settings-window resize transitions. Invalid game resources keep settings open and prevent activation; `--check-data <directory>` checks the actual UI asset chain without initializing graphics or connecting an Agent. Windows-native resize verification remains distinct from Wine unit/CLI and Metal GPU regression results.
+
+For a private macOS test image, set `COMPANION_EMBED_CACHE=1` when running package-dmg.sh with a verified local cache. The app uses Contents/Resources/Data when neither the cache nor a configured archive chain is available. Keep images containing game data local.

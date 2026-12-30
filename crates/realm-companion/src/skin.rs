@@ -56,6 +56,7 @@ pub struct WowSkin {
     check_up: TextureHandle,
     check_down: TextureHandle,
     check_mark: TextureHandle,
+    loading_bar: Option<(TextureHandle, TextureHandle)>,
     slider_knob: TextureHandle,
     scroll_knob: TextureHandle,
     fonts: egui::FontDefinitions,
@@ -65,18 +66,36 @@ impl WowSkin {
     pub fn load(data_dir: &Path, ctx: &egui::Context) -> Result<Self, String> {
         let chain = benilla_formats::Chain::open(data_dir)
             .map_err(|e| format!("资源目录 {}：{e:#}", data_dir.display()))?;
-        let texture = |name: &str| -> Result<TextureHandle, String> {
-            let bytes = chain
-                .read(&format!("{name}.blp"))
-                .map_err(|e| format!("{name}.blp: {e:#}"))?;
-            let decoded = benilla_blp::decode(&bytes).map_err(|e| format!("{name}: {e:?}"))?;
-            let mip = decoded.mips.first().ok_or("BLP has no base level")?;
-            let image = egui::ColorImage::from_rgba_unmultiplied(
-                [mip.width as usize, mip.height as usize],
-                &mip.rgba,
-            );
-            Ok(ctx.load_texture(name, image, egui::TextureOptions::LINEAR))
+        let upload =
+            |chain: &benilla_formats::Chain, name: &str| -> Result<TextureHandle, String> {
+                let bytes = chain
+                    .read(&format!("{name}.blp"))
+                    .map_err(|e| format!("{name}.blp: {e:#}"))?;
+                let decoded = benilla_blp::decode(&bytes).map_err(|e| format!("{name}: {e:?}"))?;
+                let mip = decoded.mips.first().ok_or("BLP has no base level")?;
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [mip.width as usize, mip.height as usize],
+                    &mip.rgba,
+                );
+                Ok(ctx.load_texture(name, image, egui::TextureOptions::LINEAR))
+            };
+        let texture = |name: &str| upload(&chain, name);
+        let bar = |assets: &benilla_formats::Chain| {
+            Some((
+                upload(assets, r"Interface\Glues\LoadingBar\Loading-BarBorder").ok()?,
+                upload(assets, r"Interface\Glues\LoadingBar\Loading-BarFill").ok()?,
+            ))
         };
+        // Older user caches predate the loading art. The standalone bundle
+        // can still provide it during the first extraction after an upgrade.
+        let loading_bar = bar(&chain).or_else(|| {
+            let exe = std::env::current_exe().ok()?;
+            let bundled = exe.parent()?.parent()?.join("Resources/Data");
+            if bundled == data_dir || !bundled.is_dir() {
+                return None;
+            }
+            bar(&benilla_formats::Chain::open(&bundled).ok()?)
+        });
         let mut fonts = egui::FontDefinitions::default();
         let mut installed = Vec::new();
         // Chinese install's own font first, then the stock Latin face and local CJK fallback.
@@ -111,6 +130,7 @@ impl WowSkin {
                 .for_each(|name| existing.insert(0, name.clone()));
         }
         Ok(Self {
+            loading_bar,
             selector_logo: texture("Interface\\Glues\\Common\\Glues-WoW-Logo").ok(),
             selector_horde: texture("Interface\\PvPRankBadges\\PvPRankHorde").ok(),
             selector_alliance: texture("Interface\\PvPRankBadges\\PvPRankAlliance").ok(),
@@ -580,6 +600,70 @@ impl WowSkin {
         ui.heading(egui::RichText::new(text).color(GOLD))
     }
 }
+/// The 4:3 loading screen uses a 16:1 frame over a 7/8-width, half-height
+/// fill. Older resource caches do not contain these optional textures.
+pub fn loading_progress(ui: &mut egui::Ui, skin: Option<&WowSkin>, progress: f32) {
+    let progress = progress.clamp(0., 1.);
+    let width = ui.available_width();
+    let bar_width = width.min(608.);
+    let height = (bar_width / 16.).max(32.);
+    let (area, _) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::hover());
+    let frame = Rect::from_center_size(area.center(), Vec2::new(bar_width, height));
+    let slot = Rect::from_center_size(area.center(), Vec2::new(bar_width * 0.875, height * 0.5));
+    let mut fill_rect = slot;
+    fill_rect.max.x = slot.left() + progress * slot.width();
+    let painter = ui.painter();
+    if let Some((border, fill)) = skin.and_then(|s| s.loading_bar.as_ref()) {
+        let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1., 1.));
+        painter.rect_filled(slot, 0., Color32::BLACK);
+        if progress > 0. {
+            painter.image(fill.id(), fill_rect, uv, Color32::WHITE);
+        }
+        painter.image(border.id(), frame, uv, Color32::WHITE);
+    } else {
+        for (margin, color) in [
+            (5., [28, 18, 12]),
+            (4., [163, 118, 53]),
+            (3., [233, 199, 120]),
+            (2., [73, 48, 25]),
+            (0., [5, 13, 29]),
+        ] {
+            painter.rect_filled(
+                slot.expand(margin),
+                3.,
+                Color32::from_rgb(color[0], color[1], color[2]),
+            );
+        }
+        if progress > 0. {
+            for (start, end, color) in [
+                (0., 0.12, [49, 134, 231]),
+                (0.12, 0.24, [144, 227, 255]),
+                (0.24, 0.50, [49, 164, 255]),
+                (0.50, 0.85, [15, 94, 209]),
+                (0.85, 1., [8, 53, 142]),
+            ] {
+                let mut stripe = fill_rect;
+                stripe.min.y = slot.top() + slot.height() * start;
+                stripe.max.y = slot.top() + slot.height() * end;
+                painter.rect_filled(stripe, 0., Color32::from_rgb(color[0], color[1], color[2]));
+            }
+        }
+    }
+    let label = format!("{:.0}%", progress * 100.);
+    for (offset, color) in [
+        (Vec2::splat(1.), Color32::BLACK),
+        (Vec2::ZERO, Color32::WHITE),
+    ] {
+        painter.text(
+            area.center() + offset,
+            egui::Align2::CENTER_CENTER,
+            &label,
+            FontId::proportional(14.),
+            color,
+        );
+    }
+}
+
 fn read_font(chain: &benilla_formats::Chain, data: &Path, name: &str) -> Option<Vec<u8>> {
     chain.read(name).ok().or_else(|| {
         // Loose fonts are supported read-only beside or inside the user's install.

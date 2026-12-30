@@ -121,7 +121,7 @@ pub fn settings_ui(
     if let Some(selector) = selector.as_deref_mut() {
         selector.visible = state.open && state.page == UiPage::Selector;
     }
-    resolver.set_data_dir(&state.active_data_dir);
+    resolver.set_data_dir(state.asset_dir());
     let ctx = contexts.ctx_mut()?;
     let mut action = None;
     egui::CentralPanel::default()
@@ -244,6 +244,7 @@ pub fn settings_ui(
                     ui.label(format!("当前角色：{}",frame.0["character"].as_str().unwrap_or("未连接")));
                     if button(ui,&skin.value,"选择角色").clicked(){action=Some(Action::SelectRole);}
                 });
+                cache_controls(ui, &skin.value, &mut state);
                 let settings_scroll=egui::ScrollArea::vertical().id_salt("settings-management-scroll").max_height((ui.available_height()-65.).max(120.)).auto_shrink([false,false]).show(ui,|ui|{
                 section(ui,"显示与性能");
                 checkbox(ui,&skin.value,&mut state.draft.power_saving_idle,"自定义省电待机");
@@ -325,15 +326,7 @@ pub fn settings_ui(
                 checkbox(ui,&skin.value,&mut state.draft.show_speech_bubble,"显示表情气泡");
                 checkbox(ui,&skin.value,&mut state.draft.play_emote_sounds,"播放表情声音（游戏原声）");
                 ui.small("部分动作没有原声；对白是桌宠本地短句，不是语音字幕。");
-                section(ui,"资源与连接状态");
-                ui.add_space(8.0);
-                ui.label("WoW Data 资源目录");
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.draft.data_dir)
-                        .desired_width(f32::INFINITY),
-                );
-                ui.small("更换资源目录后保存并重启。界面素材直接读取游戏资源。");
-                ui.add_space(10.0);
+                section(ui,"连接状态");
                 ui.label(&state.connection);
                 });
                 if let Some(skin)=&skin.value{skin.scroll_art(ui,settings_scroll.inner_rect,settings_scroll.content_size,settings_scroll.state.offset);}
@@ -342,7 +335,7 @@ pub fn settings_ui(
                     if button(ui, &skin.value, "保存").clicked() {
                         action = Some(Action::Save);
                     }
-                    if state.settings.data_dir != state.active_data_dir
+                    if (state.settings.data_dir != state.active_data_dir || state.cache.restart_needed()) && !state.cache.busy() && !state.preferences_changed()
                         && button(ui, &skin.value, "重新启动").clicked()
                     {
                         action = Some(Action::Restart);
@@ -459,4 +452,92 @@ pub fn settings_ui(
         None => {}
     }
     Ok(())
+}
+
+fn cache_controls(ui: &mut egui::Ui, skin: &Option<crate::skin::WowSkin>, state: &mut UiState) {
+    section(ui, "资源管理");
+    let cache = &mut state.cache;
+    let source = ui.add_enabled(
+        !cache.busy() && !cache.confirm_clear,
+        egui::TextEdit::singleline(&mut state.draft.data_dir)
+            .hint_text("粘贴原游戏 Data 文件夹的完整路径")
+            .desired_width(f32::INFINITY),
+    );
+    let changed = state.draft.data_dir != state.settings.data_dir;
+    let empty = state.draft.data_dir.trim().is_empty();
+    ui.colored_label(
+        if cache.failed() {
+            egui::Color32::LIGHT_RED
+        } else {
+            crate::skin::GOLD
+        },
+        cache.status(),
+    );
+    if cache.busy() {
+        if let Some(p) = cache.progress() {
+            crate::skin::loading_progress(ui, skin.as_ref(), p);
+        } else {
+            ui.spinner();
+        }
+        if button(ui, skin, "取消操作").clicked() {
+            cache.cancel();
+        }
+    } else if cache.confirm_clear {
+        ui.label("清除本机缓存并恢复原游戏目录？请确保原目录可用。");
+        ui.horizontal_wrapped(|ui| {
+            if button(ui, skin, "确认清除").clicked() {
+                cache.clear();
+            }
+            if button(ui, skin, "保留缓存").clicked() {
+                cache.confirm_clear = false;
+            }
+        });
+    } else {
+        if empty {
+            ui.small("重新提取前，请在上方粘贴原游戏 Data 目录（含 MPQ 文件）。");
+        } else {
+            ui.small("从原游戏 Data 目录提取到本机缓存，重启后生效。不会修改原文件或内置素材。");
+        }
+        let mut extract = false;
+        ui.horizontal_wrapped(|ui| {
+            let label = if changed && !empty {
+                "保存并提取"
+            } else if cache.failed() {
+                "重试提取"
+            } else if cache.ready() || cache.mounted.is_some() {
+                "重新提取"
+            } else {
+                "提取资源"
+            };
+            if button(ui, skin, label).clicked() {
+                if empty {
+                    source.request_focus();
+                } else {
+                    extract = true;
+                }
+            }
+            if cache.ready() && !changed && button(ui, skin, "清除缓存").clicked() {
+                cache.confirm_clear = true;
+            }
+        });
+        if extract {
+            if changed {
+                state.draft.data_dir = state.draft.data_dir.trim().to_owned();
+                if !std::path::Path::new(&state.draft.data_dir).is_dir() {
+                    state.message = "找不到原游戏 Data 目录，请检查路径。".into();
+                    source.request_focus();
+                    return;
+                }
+                if let Err(error) = state.save_preferences() {
+                    state.message = error;
+                    return;
+                }
+                state.page = UiPage::Settings;
+                state.open = true;
+                state.cache.poll(&state.settings.data_dir);
+            }
+            state.message.clear();
+            state.cache.start();
+        }
+    }
 }

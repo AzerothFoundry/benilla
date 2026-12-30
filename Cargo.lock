@@ -6078,16 +6078,20 @@ dependencies = [
 
 [[package]]
 name = "realm-companion"
-version = "0.4.18"
+version = "0.4.20"
 dependencies = [
+ "anyhow",
  "avian3d",
  "benilla-app",
  "benilla-blp",
  "benilla-formats",
+ "benilla-mpq",
  "benilla-world",
  "bevy",
  "bevy_egui",
+ "blake3",
  "block2 0.5.1",
+ "flate2",
  "image",
  "kira",
  "libc",
