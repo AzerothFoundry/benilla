@@ -42,12 +42,7 @@ pub(crate) fn install(app: &mut App) {
             load_animation_data.after(benilla_assets::AssetSet::Open),
         ),
     )
-    .add_systems(
-        Update,
-        (feed, sync, animate)
-            .chain()
-            .in_set(super::companion_selector::CompanionAvatarPass),
-    )
+    .add_systems(Update, (feed, sync, animate).chain())
     .add_systems(
         PostUpdate,
         super::booth::face_booth_billboards.after(bevy::transform::TransformSystems::Propagate),
@@ -118,6 +113,17 @@ fn feed(
         visual.ready = false;
         return;
     }
+    let look = select_look(a, &options);
+    if preview.look != Some(look) {
+        visual.ready = false;
+        preview.look = Some(look);
+    }
+}
+
+pub(super) fn select_look(
+    a: &serde_json::Value,
+    options: &crate::companion_renderer::CompanionAppearanceOptions,
+) -> GlueLook {
     let u = |key: &str| a[key].as_u64().unwrap_or(0) as u8;
     let mut equipment = [benilla_protocol::CharEnumItem::default(); 19];
     if let Some(items) = a["equipment"].as_array() {
@@ -149,8 +155,8 @@ fn feed(
             };
         }
     }
-    let flags = appearance_flags(a, &options);
-    let look = GlueLook::Select(SelectLook {
+    let flags = appearance_flags(a, options);
+    GlueLook::Select(SelectLook {
         race: u("race"),
         sex: u("sex"),
         skin: u("skin"),
@@ -164,11 +170,7 @@ fn feed(
         pet_display_id: 0,
         pet_level: 0,
         pet_family: 0,
-    });
-    if preview.look != Some(look) {
-        visual.ready = false;
-        preview.look = Some(look);
-    }
+    })
 }
 fn appearance_flags(
     a: &serde_json::Value,

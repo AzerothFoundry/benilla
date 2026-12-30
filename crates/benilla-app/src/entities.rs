@@ -1582,6 +1582,13 @@ mod attach_bias_tests {
     }
 }
 
+// The desktop and the selector each need their own build_glue_preview Local<PreviewState>.
+// Reusing that cache for two distinct looks would reassemble both characters every frame.
+#[cfg(feature = "companion")]
+pub(crate) fn companion_stage_builders() -> ScheduleConfigs<ScheduleSystem> {
+    (update_display_models, attach::build_glue_preview).chain()
+}
+
 #[cfg(feature = "companion")]
 pub(crate) fn companion_preview(app: &mut App) {
     app.init_resource::<SkinComposites>()
