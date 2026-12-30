@@ -1,10 +1,11 @@
 //! Companion's single-screen editor. Use the hall's exact dial values (not lengths)
 //! and the native creation stage. A preview never contacts the game server.
 use crate::{
+    glue::{self, hit, rect, text, Art},
     guest::Hall,
     skin::{WowSkin, GOLD},
 };
-use bevy_egui::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, Response, TextureId, Ui};
+use bevy_egui::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, TextureId, Ui};
 use serde_json::Value;
 use std::path::Path;
 const DIALS: [(&str, &str); 5] = [
@@ -88,58 +89,10 @@ fn names(c: &Value) -> [&'static str; 3] {
 
 // CharacterCreate.xml is anchored to a 768-unit canvas. The scene and all of the
 // controls scale together. Only original artwork mounted from local Data is used.
-fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
-    Rect::from_min_size(pos2(x, y), vec2(w, h))
-}
 fn uv(x: f32, y: f32, w: f32, h: f32) -> Rect {
     rect(x / 256., y / 256., w / 256., h / 256.)
 }
-fn text(ui: &Ui, p: egui::Pos2, anchor: Align2, label: &str, size: f32, color: Color32) {
-    let font = FontId::proportional(size);
-    let painter = ui.painter();
-    for shift in [vec2(1.4, 1.4), vec2(-1., -1.), vec2(1., -1.), vec2(-1., 1.)] {
-        painter.text(p + shift, anchor, label, font.clone(), Color32::BLACK);
-    }
-    painter.text(p, anchor, label, font, color);
-}
-struct Art<'a>(&'a WowSkin);
 impl Art<'_> {
-    fn draw(&self, ui: &Ui, name: &str, r: Rect, src: Rect) -> bool {
-        if let Some(t) = self.0.create.get(name) {
-            ui.painter().image(t.id(), r, src, Color32::WHITE);
-            true
-        } else {
-            false
-        }
-    }
-    fn button(&self, ui: &Ui, r: Rect, label: &str, enabled: bool) -> bool {
-        let response = hit(ui, r);
-        let down = response.is_pointer_button_down_on();
-        let texture = if !enabled {
-            "Glue-Panel-Button-Disabled"
-        } else if down {
-            "Glue-Panel-Button-Down"
-        } else {
-            "Glue-Panel-Button-Up"
-        };
-        self.draw(ui, texture, r, rect(0., 0., 0.578125, 0.75));
-        let color = if !enabled {
-            Color32::GRAY
-        } else if response.hovered() {
-            Color32::WHITE
-        } else {
-            GOLD
-        };
-        text(
-            ui,
-            r.center() + if down { vec2(-2., -1.) } else { vec2(-3., -2.) },
-            Align2::CENTER_CENTER,
-            label,
-            if r.width() < 115. { 14. } else { 17. },
-            color,
-        );
-        enabled && response.clicked()
-    }
     fn icon(&self, ui: &Ui, r: Rect, kind: &str, src: Rect, label: &str, on: bool) -> bool {
         let response = hit(ui, r);
         let present = self.draw(ui, kind, r, src);
@@ -164,15 +117,6 @@ impl Art<'_> {
         }
         response.on_hover_text(label).clicked()
     }
-}
-fn hit(ui: &Ui, r: Rect) -> Response {
-    ui.interact(
-        r,
-        ui.id()
-            .with(("glue-control", r.left() as i32, r.top() as i32)),
-        egui::Sense::click(),
-    )
-    .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 fn race_uv(id: usize, sex: usize) -> Rect {
     let i = [0, 0, 7, 1, 3, 5, 4, 2, 6][id] + 8 * sex;
@@ -461,36 +405,12 @@ pub fn show(
     };
     let art = Art(skin);
     let busy = hall.busy() || hall.arriving.is_some();
-    let mut turn = 0.;
-    let arrows = [rect(237., 718., 50., 50.), rect(268., 718., 50., 50.)].map(|r| hit(ui, r));
-    for (i, arrow) in arrows.iter().enumerate() {
-        if arrow.is_pointer_button_down_on() {
-            turn += if i == 0 { 2. } else { -2. }
-        }
-    }
+    let arrows = glue::rotation_buttons(ui, pos2(237., 718.));
+    let turn = glue::turn(&arrows);
     if let Some(sel) = selector {
         crate::preview::creator_stage(ui, canvas, scene, sel, &hall.character, turn)
     }
-    for (i, arrow) in arrows.iter().enumerate() {
-        let tex = if arrow.is_pointer_button_down_on() {
-            "UI-RotationRight-Big-Down"
-        } else {
-            "UI-RotationRight-Big-Up"
-        };
-        art.draw(
-            ui,
-            tex,
-            arrow.rect,
-            if i == 0 {
-                Rect {
-                    min: pos2(1., 0.),
-                    max: pos2(0., 1.),
-                }
-            } else {
-                rect(0., 0., 1., 1.)
-            },
-        );
-    }
+    glue::paint_rotation(ui, &art, &arrows);
     if !hall.options.is_null() {
         let mut display = hall.character.clone();
         left_panel(ui, &art, &mut display, &hall.options);

@@ -3,6 +3,7 @@ mod cache_pack;
 mod cache_plan;
 mod creator;
 mod emote_audio;
+mod glue;
 mod guest;
 mod heritage;
 mod hit_test;
@@ -69,8 +70,7 @@ impl UiPage {
 }
 fn panel_geometry(page: UiPage, available: Option<Vec2>) -> (Vec2, f32) {
     let base = match page {
-        UiPage::Selector => Vec2::new(1040., 800.),
-        UiPage::Create => Vec2::new(1365., 768.),
+        UiPage::Selector | UiPage::Create => Vec2::new(1365., 768.),
         UiPage::Management => Vec2::new(760., 568.),
         UiPage::Settings => Vec2::new(760., 680.),
     };
@@ -1400,13 +1400,14 @@ mod page_boundary_tests {
     #[test]
     fn selector_and_controls_scale_together_on_small_monitors() {
         let (size, scale) = panel_geometry(UiPage::Selector, Some(Vec2::new(1920., 1080.)));
-        assert_eq!(size, Vec2::new(1040., 800.));
+        assert_eq!(size, Vec2::new(1365., 768.));
+        assert_eq!(panel_geometry(UiPage::Create, None), (size, scale));
         assert_eq!(scale, 1.);
         let (size, scale) = panel_geometry(UiPage::Selector, Some(Vec2::new(1024., 768.)));
         assert!(scale < 1.);
-        assert!((size.x / size.y - 1040. / 800.).abs() < 0.001);
+        assert!((size.x / size.y - 1365. / 768.).abs() < 0.001);
         assert!(size.y <= 648.);
-        assert!((size.y / scale - 800.).abs() < 0.001);
+        assert!((size.y / scale - 768.).abs() < 0.001);
     }
     #[test]
     fn clean_settings_can_open_role_selection_without_saving_or_switching() {
