@@ -5,40 +5,6 @@ use bevy_egui::egui::{self, Color32, FontFamily, FontId, Pos2, Rect, TextureHand
 use std::path::Path;
 
 pub const GOLD: Color32 = Color32::from_rgb(255, 209, 0);
-pub struct SelectorLayout {
-    pub logo: Rect,
-    pub manage: Rect,
-    pub list: Rect,
-    pub enter: Rect,
-    pub exit: Rect,
-}
-pub fn selector_layout(rect: Rect) -> SelectorLayout {
-    let x = rect.center().x;
-    let top = rect.top();
-    let bottom = rect.bottom();
-    SelectorLayout {
-        logo: Rect::from_center_size(Pos2::new(x, top + 84.), Vec2::new(240., 120.)),
-        manage: Rect::from_center_size(Pos2::new(x, top + 166.), Vec2::new(160., 28.)),
-        list: Rect::from_min_size(Pos2::new(x - 170., top + 194.), Vec2::new(340., 544.)),
-        enter: Rect::from_min_size(Pos2::new(x - 170., bottom - 52.), Vec2::new(160., 28.)),
-        exit: Rect::from_min_size(Pos2::new(x + 10., bottom - 52.), Vec2::new(160., 28.)),
-    }
-}
-fn cover_uv(source: f32, target: f32) -> Rect {
-    if source > target {
-        let visible = target / source;
-        Rect::from_min_max(
-            Pos2::new((1. - visible) / 2., 0.),
-            Pos2::new((1. + visible) / 2., 1.),
-        )
-    } else {
-        let visible = source / target;
-        Rect::from_min_max(
-            Pos2::new(0., (1. - visible) / 2.),
-            Pos2::new(1., (1. + visible) / 2.),
-        )
-    }
-}
 #[derive(Clone)]
 pub struct WowSkin {
     background: TextureHandle,
@@ -52,8 +18,6 @@ pub struct WowSkin {
     selector_border: TextureHandle,
     pub create: std::collections::HashMap<String, TextureHandle>,
     pub selector_logo: Option<TextureHandle>,
-    selector_horde: Option<TextureHandle>,
-    selector_alliance: Option<TextureHandle>,
     check_up: TextureHandle,
     check_down: TextureHandle,
     check_mark: TextureHandle,
@@ -173,8 +137,6 @@ impl WowSkin {
             })
             .collect(),
             selector_logo: texture("Interface\\Glues\\Common\\Glues-WoW-Logo").ok(),
-            selector_horde: texture("Interface\\PvPRankBadges\\PvPRankHorde").ok(),
-            selector_alliance: texture("Interface\\PvPRankBadges\\PvPRankAlliance").ok(),
             background: texture("Interface\\DialogFrame\\UI-DialogBox-Background")?,
             border: texture("Interface\\DialogFrame\\UI-DialogBox-Border")?,
             up: texture("Interface\\Buttons\\UI-Panel-Button-Up")?,
@@ -418,56 +380,16 @@ impl WowSkin {
         }
         response
     }
-    pub fn paint_selector(
-        &self,
-        ui: &egui::Ui,
-        rect: Rect,
-        race: Option<u8>,
-        scene: Option<egui::TextureId>,
-    ) {
-        let canvas = rect.shrink(12.);
-        let layout = selector_layout(rect);
-        if let Some(image) = scene {
-            ui.painter().image(
-                image,
-                canvas,
-                cover_uv(16. / 9., canvas.aspect_ratio()),
-                Color32::WHITE,
-            );
-        }
-        if let Some(logo) = &self.selector_logo {
-            ui.painter().image(
-                logo.id(),
-                layout.logo,
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1., 1.)),
-                Color32::WHITE,
-            );
-        }
-        let faction = if matches!(race, Some(2 | 5 | 6 | 8)) {
-            self.selector_horde.as_ref()
-        } else if race.is_some() {
-            self.selector_alliance.as_ref()
-        } else {
-            None
-        };
-        if let Some(image) = faction {
-            let target = Rect::from_min_size(
-                Pos2::new(canvas.right() - 44., canvas.top() + 18.),
-                Vec2::splat(32.),
-            );
-            ui.painter().image(
-                image.id(),
-                target,
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1., 1.)),
-                Color32::from_white_alpha(160),
-            );
-        }
-        let panel = layout.list.expand2(Vec2::new(24., 8.));
+    pub fn paint_selector(&self, ui: &egui::Ui, panel: Rect) {
         // CharacterSelect.xml BackgroundInsets: left10, right5, top4, bottom9.
         let fill = Rect::from_min_max(
             panel.min + Vec2::new(10., 4.),
             panel.max - Vec2::new(5., 9.),
         );
+        // The native scene is gamma-composited. Darken the translucent layer
+        // on the linear Metal target so location text survives bright skies.
+        ui.painter()
+            .rect_filled(fill, 2., Color32::from_black_alpha(86));
         self.paint_backdrop(
             ui,
             panel,
@@ -518,49 +440,51 @@ impl WowSkin {
         location: &str,
         selected: bool,
     ) -> egui::Response {
-        let (rect, response) = ui.allocate_exact_size(
-            Vec2::new(ui.available_width().min(340.), 60.0),
-            egui::Sense::click(),
-        );
+        // CharacterSelect.xml: 70 high, 15 inset and 13 overlap with the next row.
+        let (r, response) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 55.), egui::Sense::click());
+        if !ui.is_rect_visible(r) {
+            return response;
+        }
+        let p = r.min + Vec2::new(20., 0.);
         if selected || response.hovered() {
             ui.painter().image(
                 self.role_highlight.id(),
-                rect.expand2(Vec2::new(0., 6.)),
+                Rect::from_min_size(r.min - Vec2::new(0., 8.), Vec2::new(256., 74.)),
                 Rect::from_min_max(Pos2::ZERO, Pos2::new(1., 1.)),
                 if selected {
                     Color32::WHITE
                 } else {
-                    Color32::from_white_alpha(90)
+                    Color32::from_white_alpha(140)
                 },
             );
         }
-        ui.painter().text(
-            rect.left_top() + Vec2::new(20., 2.),
-            egui::Align2::LEFT_TOP,
-            name,
-            FontId::proportional(18.),
-            if response.hovered() {
-                Color32::WHITE
-            } else {
-                Color32::from_rgb(255, 199, 0)
-            },
-        );
-        if !subtitle.is_empty() {
-            ui.painter().text(
-                rect.left_top() + Vec2::new(20., 22.),
+        let clip = ui.clip_rect();
+        ui.set_clip_rect(clip.intersect(r.expand(1.)));
+        for (line, y, size, col) in [
+            (
+                name,
+                5.,
+                16.,
+                if response.hovered() {
+                    Color32::WHITE
+                } else {
+                    Color32::from_rgb(255, 199, 0)
+                },
+            ),
+            (subtitle, 22., 15., Color32::WHITE),
+            (location, 36., 15., Color32::GRAY),
+        ] {
+            crate::glue::text(
+                ui,
+                p + Vec2::new(0., y),
                 egui::Align2::LEFT_TOP,
-                subtitle,
-                FontId::proportional(11.),
-                Color32::WHITE,
+                line,
+                size,
+                col,
             );
         }
-        ui.painter().text(
-            rect.left_top() + Vec2::new(20., 37.),
-            egui::Align2::LEFT_TOP,
-            location,
-            FontId::proportional(11.),
-            Color32::GRAY,
-        );
+        ui.set_clip_rect(clip);
         response
     }
     pub fn scale_slider(&self, ui: &mut egui::Ui, value: &mut f32) -> egui::Response {
@@ -959,13 +883,12 @@ mod interaction_tests {
 mod selector_interaction_tests {
     use super::*;
     #[test]
-    fn row_hover_click_double_click_and_equal_footer_widths() {
+    fn row_hover_click_and_double_click() {
         let data = benilla_formats::wow_data_or_skip!();
         let ctx = egui::Context::default();
         let skin = WowSkin::load(Path::new(&data), &ctx).unwrap();
         skin.apply(&ctx);
         let mut row = Rect::NOTHING;
-        let mut footer = (0., 0.);
         let mut step = |events: Vec<egui::Event>, time: f64| {
             let mut result = (false, false, false);
             let _ = ctx.run(
@@ -979,18 +902,14 @@ mod selector_interaction_tests {
                         let r = skin.character_row(ui, "Ada", "等级60 法师", "杜隆塔尔", false);
                         row = r.rect;
                         result = (r.hovered(), r.clicked(), r.double_clicked());
-                        ui.horizontal(|ui| {
-                            footer.0 = skin.button_width(ui, "进入角色", 160.).rect.width();
-                            footer.1 = skin.button_width(ui, "退出", 160.).rect.width();
-                        });
                     });
                 },
             );
-            (result, row.center(), footer)
+            (result, row.center())
         };
-        let (_, point, widths) = step(vec![], 0.);
-        assert_eq!(widths, (160., 160.));
-        let (r, _, _) = step(vec![egui::Event::PointerMoved(point)], 0.1);
+        let (_, point) = step(vec![], 0.);
+
+        let (r, _) = step(vec![egui::Event::PointerMoved(point)], 0.1);
         assert!(r.0);
         assert!(!r.1 && !r.2);
         let event = |pressed| egui::Event::PointerButton {
@@ -1000,34 +919,10 @@ mod selector_interaction_tests {
             modifiers: Default::default(),
         };
         step(vec![event(true)], 0.2);
-        let (r, _, _) = step(vec![event(false)], 0.21);
+        let (r, _) = step(vec![event(false)], 0.21);
         assert!(r.1 && !r.2);
         step(vec![event(true)], 0.3);
-        let (r, _, _) = step(vec![event(false)], 0.31);
+        let (r, _) = step(vec![event(false)], 0.31);
         assert!(r.2);
-    }
-}
-
-#[cfg(test)]
-mod portrait_layout_tests {
-    use super::*;
-    #[test]
-    fn eight_full_rows_fit_between_management_and_equal_footer_buttons() {
-        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(450., 800.));
-        let l = selector_layout(rect);
-        assert_eq!(l.manage.center().x, l.list.center().x);
-        assert!(l.logo.bottom() < l.manage.top());
-        assert!(l.manage.bottom() < l.list.top());
-        assert!(10. + 8. * 60. + 7. * 6. + 12. <= l.list.height());
-        assert!(l.list.bottom() < l.enter.top());
-        assert_eq!(l.enter.size(), l.exit.size());
-        assert!(rect.contains_rect(l.enter) && rect.contains_rect(l.exit));
-    }
-    #[test]
-    fn cover_crops_without_stretching_scene_geometry() {
-        let uv = cover_uv(16. / 9., 426. / 776.);
-        assert!(uv.min.x > 0. && uv.max.x < 1.);
-        assert_eq!(uv.height(), 1.);
-        assert!((uv.width() * 16. / 9. - 426. / 776.).abs() < 0.001);
     }
 }

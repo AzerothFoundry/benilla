@@ -2,9 +2,15 @@
 
 A desktop avatar for Realm Companion Web and realm-agent. It renders characters with the local 1.12.1 installation. Guest creation and account binding use the Companion platform. Game connections remain read-only.
 
+## Character selection (0.5.1)
+
+**选择角色** uses the same 1365×768 logical canvas as creation. Click a row on the right to preview a character against its racial backdrop. Use the arrow keys to cycle, double-click a row or press Enter to activate. Hold the rotation arrows beneath **进入角色** or drag the stage. The list scrolls independently of the model. Esc returns to the current avatar or exits when none is active.
+
+**登录大厅** opens the hall. **创建新角色** opens the desktop creator. **管理角色** manages read addresses and account binding. With an empty roster the same position offers **导入已有角色**. Removing a connection never deletes the server character.
+
 ## Create and bind a companion (0.5.0)
 
-With resources ready, select **选择角色 → 创建角色**. Choose a race, sex and class, adjust appearance, then enter a name and press **同意**. Drag the character to rotate, scroll to zoom or double-click to switch between full and close views. Right-click the name field for suggestions. **后退** leaves without submitting. The app resumes a pending submission with the same device credential after an interrupted request.
+With resources ready, select **选择角色 → 创建新角色**. Choose a race, sex and class, adjust appearance, then enter a name and press **同意**. Drag the character to rotate, scroll to zoom or double-click to switch between full and close views. Right-click the name field for suggestions. **后退** leaves without submitting. The app resumes a pending submission with the same device credential after an interrupted request.
 
 **选择角色 → 管理角色 → 绑定账号** opens the hall in your browser. Sign in or register, check the role and request a binding. Compare the six-character verification value on both screens before approving on the desktop. For a different browser, **获取认领码** produces a one-use code valid for ten minutes. Do this before removing a guest or replacing the machine. A read URL cannot recover ownership. Keep the configuration directory private, including the guest receipts and any pending request.
 
@@ -109,13 +115,13 @@ The app bundle/window icon is now the stock WoW logo; the tray continues to show
 
 The speech band uses a clip-space projection remap inside a full-size transparent render target; it no longer creates a partial camera viewport. The geometry hit mask clones the exact same projection. A full transparent clear and explicit zero-alpha speech band prevent undefined header pixels from becoming an opaque blue rectangle. Speech UI renders later and never becomes a body mouse target.
 
-### Settings and selector (0.4.4)
+### Historical settings and selector (0.4.4)
 
 The selector uses 896×504 logical pixels (16:9), a compact character list, double-click or Enter Character, Manage Connections, Exit. Removed duplicate return and persistent saved-success text. Settings remain a 760×680 scrollable form. Stock slider/scroll knob artwork is read from MPQ; percentage is an editable text field instead of DragValue. Checked-state artwork remains visible on hover. Show All, Hide All, Follow Game control every supported equipment slot. Equipment visibility, FX preferences and scale preview the draft while editing; save persists, closing settings returns to saved presentation. Runtime/agent state is never modified by preview.
 
 ### Selector, role management and settings (0.4.12)
 
-These are three separate pages. The default selector is approximately 450×800 logical (9:16): centered WoW logo at the top, “管理角色”, eight 60px rows with 6px spacing in a 544px list area (10px top /12px bottom padding), then fixed equal-width “进入角色” / “退出”. Extra roles scroll. Rows do not expose endpoint URLs on hover. The list backdrop uses the stock CharacterSelect insets (left10/right5/top4/bottom9) rather than uniform padding, so its translucent fill meets the authored border. Hover never selects; single-click selects, double-click or Enter enters, and arrows change selection. No character preview or rotation is loaded.
+These were three separate pages. The old selector was approximately 450×800 logical (9:16): centered WoW logo at the top, “管理角色”, eight 60px rows with 6px spacing in a 544px list area (10px top /12px bottom padding), then fixed equal-width “进入角色” / “退出”. Extra roles scroll. Rows do not expose endpoint URLs on hover. The list backdrop uses the stock CharacterSelect insets (left10/right5/top4/bottom9) rather than uniform padding, so its translucent fill meets the authored border. Hover never selects; single-click selects, double-click or Enter enters, and arrows change selection. No character preview or rotation is loaded.
 
 Small displays reduce the window and egui controls by the same factor, using the primary monitor's logical dimensions with a conservative32px horizontal /120px vertical allowance. The setting does not resize the desktop pet itself. The background reuses original racial scenes on a1920×1080 empty stage, then center-crops through UV coordinates to the portrait region. This avoids both stretching and the uncovered sky geometry that direct portrait projection can expose. Original mappings remain Human, Orc/Troll, Dwarf/Gnome, NightElf, Scourge and Tauren; unknown race uses UI_MainMenu, missing stage assets retain the dark dialog background. Stage rendering stops after leaving selection.
 
