@@ -15,7 +15,7 @@ use super::booth::{
 use super::{GlueLook, GluePreview, GluePreviewBake, SelectLook};
 use crate::companion_renderer::{
     CompanionDisplayAspect, CompanionFrame, CompanionScale, CompanionVisualState,
-    CompanionVisualStats,
+    CompanionVisualStats, WeaponCarry,
 };
 use bevy::{camera::visibility::RenderLayers, prelude::*};
 #[derive(Component)]
@@ -120,16 +120,39 @@ fn feed(
     }
 }
 
+// The status feed does not always contain the template sheath type. Staff
+// and polearm subclasses use the lower back, other two-handers the upper back.
+fn sheath_kind(item: &serde_json::Value, inv: u8, mode: WeaponCarry) -> u8 {
+    if mode == WeaponCarry::Drawn {
+        return 0;
+    }
+    let subtype = item["item_subclass"].as_u64();
+    match inv {
+        14 => 4,
+        17 if matches!(subtype, Some(6 | 10)) => 2,
+        17 => 1,
+        _ if item["item_class"] == 2 && matches!(subtype, Some(6 | 10)) => 2,
+        _ if mode == WeaponCarry::Stowed => 3,
+        _ => 0,
+    }
+}
+
 pub(super) fn select_look(
     a: &serde_json::Value,
     options: &crate::companion_renderer::CompanionAppearanceOptions,
 ) -> GlueLook {
     let u = |key: &str| a[key].as_u64().unwrap_or(0) as u8;
     let mut equipment = [benilla_protocol::CharEnumItem::default(); 19];
-    if let Some(items) = a["equipment"].as_array() {
-        for item in items {
+    let mut stow = [0; 2];
+    // Older feeds omit weapons while the hands are occupied. New hall frames
+    // include an optional list for back/hip display in those poses.
+    for (field, stationary) in [("stowed_equipment", true), ("equipment", false)] {
+        for item in a[field].as_array().into_iter().flatten() {
             let slot = item["slot"].as_u64().unwrap_or(99) as usize;
-            if slot >= 19 || options.slot_override(slot as u8) == Some(false) {
+            if slot >= 19
+                || options.slot_override(slot as u8) == Some(false)
+                || (stationary && !(15..=16).contains(&slot))
+            {
                 continue;
             }
             let inv = match slot {
@@ -153,10 +176,19 @@ pub(super) fn select_look(
                 display_id: item["display_id"].as_u64().unwrap_or(0) as u32,
                 inventory_type: item["inventory_type"].as_u64().unwrap_or(inv) as u8,
             };
+            if (15..=16).contains(&slot) {
+                let mode = if stationary && options.weapon_carry == WeaponCarry::Auto {
+                    WeaponCarry::Stowed
+                } else {
+                    options.weapon_carry
+                };
+                stow[slot - 15] = sheath_kind(item, equipment[slot].inventory_type, mode);
+            }
         }
     }
     let flags = appearance_flags(a, options);
     GlueLook::Select(SelectLook {
+        stow,
         race: u("race"),
         sex: u("sex"),
         skin: u("skin"),
@@ -1077,6 +1109,38 @@ fn exclude_billboards_from_hit_mask(
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn carry_is_local_and_distinguishes_back_hip_and_hand() {
+        let pair = json!({"equipment":[{"slot":15,"inventory_type":13,"display_id":12},{"slot":16,"inventory_type":14,"display_id":14}]});
+        let staff = json!({"equipment":[{"slot":15,"inventory_type":17,"item_subclass":10,"display_id":44}]});
+        let read = |raw: &serde_json::Value, mode| {
+            let options = crate::companion_renderer::CompanionAppearanceOptions {
+                weapon_carry: mode,
+                ..default()
+            };
+            let GlueLook::Select(look) = select_look(raw, &options) else {
+                unreachable!()
+            };
+            look
+        };
+        assert_eq!(read(&pair, WeaponCarry::Auto).stow, [0, 4]);
+        assert_eq!(read(&pair, WeaponCarry::Drawn).stow, [0, 0]);
+        assert_eq!(read(&pair, WeaponCarry::Stowed).stow, [3, 4]);
+        assert_eq!(read(&staff, WeaponCarry::Auto).stow, [2, 0]);
+        assert!(read(&staff, WeaponCarry::Auto) != read(&staff, WeaponCarry::Drawn));
+        let at_rest = json!({"stowed_equipment":staff["equipment"],"equipment":[]});
+        assert_eq!(read(&at_rest, WeaponCarry::Auto).stow, [2, 0]);
+        assert_eq!(read(&at_rest, WeaponCarry::Drawn).stow, [0, 0]);
+        assert_eq!(sheath_kind(&json!({}), 17, WeaponCarry::Auto), 1);
+        let mut options = crate::companion_renderer::CompanionAppearanceOptions::default();
+        options.equipment_visibility.insert(15, false);
+        for raw in [&staff, &at_rest] {
+            let GlueLook::Select(look) = select_look(raw, &options) else {
+                unreachable!()
+            };
+            assert_eq!(look.equipment[15].display_id, 0);
+        }
+    }
     #[test]
     fn local_head_visibility_only_changes_helm_flag_and_leaves_server_appearance_untouched() {
         let raw = json!({"hide_helm":true,"hide_cloak":true,"hair_style":3,"equipment":[{"slot":0,"item_id":16533}]});

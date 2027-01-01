@@ -56,9 +56,20 @@ impl Default for CompanionFxOptions {
     }
 }
 
+/// The desktop can stow equipment without changing the live character.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WeaponCarry {
+    #[default]
+    Auto,
+    Drawn,
+    Stowed,
+}
+
 /// Local display overrides never alter the incoming appearance or its cache.
 #[derive(Resource, Default, Clone, Debug, PartialEq, Eq)]
 pub struct CompanionAppearanceOptions {
+    pub weapon_carry: WeaponCarry,
     pub show_helm: Option<bool>,
     pub equipment_visibility: std::collections::BTreeMap<u8, bool>,
 }

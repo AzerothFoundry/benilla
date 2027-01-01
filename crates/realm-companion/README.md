@@ -2,6 +2,10 @@
 
 A desktop avatar for Realm Companion Web and realm-agent. It renders characters with the local 1.12.1 installation. Guest creation and account binding use the Companion platform. Game connections remain read-only.
 
+## Carrying weapons (0.5.2)
+
+In **设置 → 外观与特效 → 武器携带方式**, **自动** puts two-handed weapons and shields on the back while small main-hand and off-hand items stay in hand. When a hall activity occupies the hands, the optional `appearance.stowed_equipment` entries use back or hip anchors. **手持** explicitly draws the pair, while **收起** uses back or hip points. Existing slot visibility always wins. Changes preview immediately, Cancel restores the prior choice and Save persists it locally. Older settings default to automatic placement. Character creation and selection keep their drawn-weapon poses. The ranged slot retains its existing behavior.
+
 ## Character selection (0.5.1)
 
 **选择角色** uses the same 1365×768 logical canvas as creation. Click a row on the right to preview a character against its racial backdrop. Use the arrow keys to cycle, double-click a row or press Enter to activate. Hold the rotation arrows beneath **进入角色** or drag the stage. The list scrolls independently of the model. Esc returns to the current avatar or exits when none is active.
@@ -55,7 +59,7 @@ Authored equipment M2 particles, billboards, ribbons and registered material-ani
 
 On macOS the Metal/CoreAnimation surface consumes premultiplied RGB. The bundled wgpu27 backend advertises this as PostMultiplied, but only configures a non-opaque CAMetalLayer; it does not convert the colors. The companion therefore preserves native premultiplied RGB on macOS and never divides it by alpha. An actual owned-window Metal probe showed that completely zero-alpha emission is discarded by this compositor; only nonzero-RGB pixels with alpha below 1/255 receive that minimum alpha. Other color and alpha values are preserved. This keeps emission visible without brightening it or treating it as straight-alpha output. Other desktop backends have not been runtime-verified. See the upstream [alpha-mode fix](https://github.com/gfx-rs/wgpu/pull/9922).
 
-Animation synchronization is being extended through protocol 1.1; exact producer/rendering coverage is documented by that contract and verified release notes. Transformed creature models and complete target-dependent visuals remain incomplete. Weapon stowing still follows the character-selection preview rather than all world animation flags; enchantment-derived glows and all special CharProc body changes/sound/beams are not yet fully connected. Older endpoints without visual-event replay may miss instantaneous actions.
+Animation synchronization is being extended through protocol 1.1; exact producer/rendering coverage is documented by that contract and verified release notes. Transformed creature models and complete target-dependent visuals remain incomplete. Local weapon placement is independent of world animation flags; enchantment-derived glows and all special CharProc body changes/sound/beams are not yet fully connected. Older endpoints without visual-event replay may miss instantaneous actions.
 
 ## Event fallback and exit
 
