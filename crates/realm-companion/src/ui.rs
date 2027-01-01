@@ -1,4 +1,5 @@
 use crate::{presentation, CompanionFrame, Interaction, Poller, SkinState, UiPage, UiState};
+use benilla_app::companion_renderer::WeaponCarry;
 use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts};
 use std::sync::atomic::Ordering;
@@ -21,6 +22,21 @@ fn checkbox(
         ui.checkbox(value, label)
     }
 }
+fn weapon_carry_control(ui: &mut egui::Ui, mode: &mut WeaponCarry) {
+    ui.horizontal(|ui| {
+        ui.label("武器携带方式");
+        ui.radio_value(mode, WeaponCarry::Auto, "自动");
+        ui.radio_value(mode, WeaponCarry::Drawn, "手持");
+        ui.radio_value(mode, WeaponCarry::Stowed, "收起");
+    });
+    let hint = match mode {
+        WeaponCarry::Auto => "长武器和盾牌背在身后，小型武器拿在手中。",
+        WeaponCarry::Drawn => "将武器和盾牌拿在手中。",
+        WeaponCarry::Stowed => "按装备类型背在身后或挂在腰间。",
+    };
+    ui.small(format!("{hint}已隐藏的装备仍然隐藏。"));
+}
+
 fn fps_control(
     ui: &mut egui::Ui,
     skin: &Option<crate::skin::WowSkin>,
@@ -286,6 +302,7 @@ pub fn settings_ui(
                     if button(ui,&skin.value,"遵循游戏").clicked(){state.draft.set_equipment_visibility(None);}
                 });
 
+                weapon_carry_control(ui, &mut state.draft.weapon_carry);
                 ui.horizontal(|ui| {
                     ui.label("视觉效果");
                     let spell = if let Some(skin) = &skin.value {

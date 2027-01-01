@@ -76,6 +76,9 @@ pub(crate) struct CreateLook {
 /// The select screen's look: the roster entry's appearance and equipment, off `SMSG_CHAR_ENUM`.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct SelectLook {
+    /// Local placement is part of the preview key so toggling re-bakes the riders.
+    #[cfg(feature = "companion")]
+    pub(crate) stow: [u8; 2],
     pub(crate) race: u8,
     pub(crate) sex: u8,
     pub(crate) skin: u8,
@@ -107,6 +110,8 @@ pub(crate) struct PetLook {
 impl From<&benilla_protocol::Character> for SelectLook {
     fn from(c: &benilla_protocol::Character) -> Self {
         Self {
+            #[cfg(feature = "companion")]
+            stow: [0; 2],
             race: c.race,
             sex: c.gender.min(1),
             skin: c.skin,

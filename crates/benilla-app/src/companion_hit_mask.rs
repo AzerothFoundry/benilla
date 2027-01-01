@@ -129,8 +129,8 @@ fn update(
     frame.0["_local_preview"].hash(&mut hash);
     frame.0["appearance"].hash(&mut hash);
     meshes.iter().len().hash(&mut hash);
-    options.show_helm.hash(&mut hash);
-    options.equipment_visibility.hash(&mut hash);
+    // The same meshes can move from hand to back without changing the snapshot.
+    options.hash(&mut hash);
     for key in [
         "stand_state",
         "sleeping",

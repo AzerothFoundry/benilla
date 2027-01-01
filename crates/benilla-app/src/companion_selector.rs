@@ -38,7 +38,14 @@ impl CompanionSelectorBackground {
                 facial_hair: byte("facial_hair"),
             }))
         } else {
-            Some(companion_booth::select_look(a, &default()))
+            // Keep the native character selection pose independent of desktop preferences.
+            Some(companion_booth::select_look(
+                a,
+                &crate::companion_renderer::CompanionAppearanceOptions {
+                    weapon_carry: crate::companion_renderer::WeaponCarry::Drawn,
+                    ..default()
+                },
+            ))
         };
         if look != self.look {
             self.ready = false;

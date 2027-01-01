@@ -1,3 +1,4 @@
+use benilla_app::companion_renderer::WeaponCarry;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -54,6 +55,8 @@ pub struct Settings {
     pub show_spell_effects: bool,
     pub show_enchant_effects: bool,
     pub show_equipment_effects: bool,
+    /// Local presentation only. Visibility overrides still take precedence.
+    pub weapon_carry: WeaponCarry,
     /// None follows the game's hide-helm flag; Some overrides this desktop only.
     pub show_helm: Option<bool>,
     #[serde(default)]
@@ -128,6 +131,7 @@ impl Default for Settings {
             show_spell_effects: true,
             show_enchant_effects: true,
             show_equipment_effects: true,
+            weapon_carry: WeaponCarry::Auto,
             show_helm: None,
             equipment_visibility: BTreeMap::new(),
             position: None,
@@ -361,6 +365,7 @@ impl Settings {
         field!(show_spell_effects);
         field!(show_enchant_effects);
         field!(show_equipment_effects);
+        field!(weapon_carry);
         field!(show_helm);
         for slot in self
             .equipment_visibility
@@ -700,6 +705,48 @@ mod tests {
         assert!(s.show_helm.is_none());
         assert!(s.equipment_visibility.is_empty());
     }
+    #[test]
+    fn weapon_carry_defaults_to_auto_and_round_trips_without_a_schema_upgrade() {
+        let old: Settings = serde_json::from_str(r#"{"schema_version":1}"#).unwrap();
+        assert_eq!(old.weapon_carry, WeaponCarry::Auto);
+        for (mode, value) in [
+            (WeaponCarry::Auto, "auto"),
+            (WeaponCarry::Drawn, "drawn"),
+            (WeaponCarry::Stowed, "stowed"),
+        ] {
+            let mut settings = old.clone();
+            settings.weapon_carry = mode;
+            let json = serde_json::to_value(&settings).unwrap();
+            assert_eq!(json["weapon_carry"], value);
+            assert_eq!(json["schema_version"], 1);
+            assert_eq!(serde_json::from_value::<Settings>(json).unwrap(), settings);
+        }
+    }
+
+    #[test]
+    fn stale_visibility_and_weapon_carry_edits_merge_in_both_orders() {
+        let d = dir();
+        let path = d.join("settings.json");
+        let base = Settings::default();
+        let mut carry = base.clone();
+        carry.weapon_carry = WeaponCarry::Stowed;
+        let mut hide = base.clone();
+        hide.set_equipment_visibility(Some(false));
+        for (first, second) in [(&carry, &hide), (&hide, &carry)] {
+            base.save(&path).unwrap();
+            first.save_merged(&base, &path).unwrap();
+            second.save_merged(&base, &path).unwrap();
+            let mut saved = Settings::load(&path).unwrap();
+            assert_eq!(saved.weapon_carry, WeaponCarry::Stowed);
+            for slot in [15, 16, 17] {
+                assert_eq!(saved.equipment_visibility.get(&slot), Some(&false));
+            }
+            saved.set_equipment_visibility(None);
+            assert_eq!(saved.weapon_carry, WeaponCarry::Stowed);
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     #[test]
     fn speech_preferences_default_safely_and_merge_independently() {
         let old: Settings = serde_json::from_str("{}").unwrap();

@@ -85,6 +85,8 @@ pub(in crate::entities) struct PreviewSpec {
     /// `0x504b44`) and literal sheath 0 (`0x504adc`) put a tried-on ranged weapon in a hand
     /// whatever its SheatheType, as [`placement`]'s ranged arm does: a bow left, the rest right.
     pub(in crate::entities) ranged_in_hand: bool,
+    #[cfg(feature = "companion")]
+    stow: [u8; 2],
 }
 
 /// What [`assemble`] produced: a preview bake's content, in the booth's shape.
@@ -210,6 +212,11 @@ pub(in crate::entities) fn build_glue_preview(
         flags,
         // The select build skips the ranged slot (`0x472bfe`).
         ranged_in_hand: false,
+        #[cfg(feature = "companion")]
+        stow: match look {
+            GlueLook::Select(l) => l.stow,
+            GlueLook::Create(_) => [0; 2],
+        },
     };
     let Some(a) = assemble(
         &spec,
@@ -343,6 +350,8 @@ pub(in crate::entities) fn build_dressup_preview(
         // The ranged slot here only holds a try-on: `SetUnit` clones the live model, which shows
         // a ranged weapon only while ranged-drawn, so `crate::ui_dressup` leaves a worn one out.
         ranged_in_hand: true,
+        #[cfg(feature = "companion")]
+        stow: [0; 2],
     };
     let Some(a) = assemble(
         &spec,
@@ -562,6 +571,34 @@ fn assemble(spec: &PreviewSpec, ctx: &mut PreviewCtx<'_, '_>) -> Option<Assemble
         equipment[ENUM_HELM].display_id
     };
     let mut held = held_wants(&equipment, helm, race, sex, spec.ranged_in_hand);
+    // Move the entire rider (including glow and particles) before computing grip.
+    // Only the desktop supplies nonzero sheath types. Older rigs may lack the
+    // staff-specific point, in which case prefer their other back anchor.
+    #[cfg(feature = "companion")]
+    for want in &mut held {
+        let hand = match want.attach {
+            attach_id::HAND_RIGHT => 0,
+            attach_id::HAND_LEFT | attach_id::SHIELD => 1,
+            _ => continue,
+        };
+        let kind = spec.stow[hand];
+        if kind == 0 {
+            continue;
+        }
+        let inv = u32::from(equipment[ENUM_HELD[hand]].inventory_type);
+        let fallback = match kind {
+            2 => 1,
+            1 => 2,
+            _ => 0,
+        };
+        if let Some(anchor) = [kind, fallback]
+            .into_iter()
+            .filter_map(|k| placement(hand, inv, k, 0))
+            .find(|id| dm.attachments.iter().any(|a| a.id == *id))
+        {
+            want.attach = anchor;
+        }
+    }
     // Grip `[right, left]`: a hand whose attach point holds something closes (`0x5059a0`); a
     // shield sits on the forearm point, so its hand stays open.
     let grip = [
