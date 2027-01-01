@@ -416,6 +416,7 @@ fn main() -> AppExit {
     });
     app.insert_resource(
         benilla_app::companion_renderer::CompanionAppearanceOptions {
+            weapon_carry: settings.weapon_carry,
             show_helm: settings.show_helm,
             equipment_visibility: settings.equipment_visibility.clone(),
         },
@@ -1147,6 +1148,9 @@ fn sync_visual_preferences(
     if *options != next {
         *options = next;
     }
+    if appearance.weapon_carry != preview.weapon_carry {
+        appearance.weapon_carry = preview.weapon_carry;
+    }
     if appearance.show_helm != preview.show_helm {
         appearance.show_helm = preview.show_helm;
     }
@@ -1385,6 +1389,52 @@ mod page_boundary_tests {
         assert_eq!(saved.scale_percent, 125.);
         std::fs::remove_dir_all(ui.path.parent().unwrap()).unwrap();
     }
+    #[test]
+    fn weapon_carry_live_preview_reverts_on_cancel_and_persists_on_save() {
+        use benilla_app::companion_renderer::{
+            CompanionAppearanceOptions, CompanionFxOptions, WeaponCarry,
+        };
+        let mut ui = fixture();
+        let path = ui.path.clone();
+        ui.draft.weapon_carry = WeaponCarry::Drawn;
+        ui.draft.equipment_visibility.insert(15, false);
+        let mut app = App::new();
+        app.insert_resource(ui)
+            .init_resource::<CompanionFxOptions>()
+            .init_resource::<CompanionAppearanceOptions>()
+            .add_systems(Update, sync_visual_preferences);
+        app.update();
+        let live = app.world().resource::<CompanionAppearanceOptions>();
+        assert_eq!(live.weapon_carry, WeaponCarry::Drawn);
+        assert_eq!(live.slot_override(15), Some(false));
+        assert_eq!(
+            Settings::load(&path).unwrap().weapon_carry,
+            WeaponCarry::Auto
+        );
+
+        app.world_mut().resource_mut::<UiState>().open = false;
+        app.update();
+        let live = app.world().resource::<CompanionAppearanceOptions>();
+        assert_eq!(live.weapon_carry, WeaponCarry::Auto);
+        assert_eq!(live.slot_override(15), None);
+
+        {
+            let mut ui = app.world_mut().resource_mut::<UiState>();
+            ui.open_settings(false);
+            ui.draft.weapon_carry = WeaponCarry::Stowed;
+            assert!(ui.preferences_changed());
+            ui.save_preferences().unwrap();
+        }
+        app.update();
+        let live = app.world().resource::<CompanionAppearanceOptions>();
+        assert_eq!(live.weapon_carry, WeaponCarry::Stowed);
+        assert_eq!(
+            Settings::load(&path).unwrap().weapon_carry,
+            WeaponCarry::Stowed
+        );
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
     #[test]
     fn only_settings_page_previews_visual_preferences() {
         let mut ui = fixture();
