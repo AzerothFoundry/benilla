@@ -317,6 +317,16 @@ pub(super) fn show(
     if !empty {
         glue::paint_rotation(ui, &art, &arrows)
     }
+    if state.gallery.is_some()
+        && art.button(
+            ui,
+            rect(canvas.left() + 145., canvas.bottom() - 60., 155., 35.),
+            "WLK 本地预览",
+            true,
+        )
+    {
+        action = Some(Action::Gallery)
+    }
     if art.button(ui, l.settings, "设置", true) {
         action = Some(Action::Preferences)
     }

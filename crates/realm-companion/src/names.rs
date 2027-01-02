@@ -40,6 +40,7 @@ impl RoleProfile {
             Some(3) => "猎人",
             Some(4) => "盗贼",
             Some(5) => "牧师",
+            Some(6) => "死亡骑士",
             Some(7) => "萨满祭司",
             Some(8) => "法师",
             Some(9) => "术士",

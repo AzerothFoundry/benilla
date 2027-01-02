@@ -59,6 +59,11 @@ impl Poller {
                 let mut retry_at = Instant::now();
                 while !shutdown.load(Ordering::Relaxed) {
                     let (generation, url) = source.lock().unwrap().clone();
+                    if url.is_empty() {
+                        // Local previews have no remote status. set_url and Drop wake this worker.
+                        std::thread::park();
+                        continue;
+                    }
                     if previous_generation != Some(generation) {
                         previous_generation = Some(generation);
                         retry_at = Instant::now();

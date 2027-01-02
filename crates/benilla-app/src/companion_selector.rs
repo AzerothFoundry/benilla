@@ -69,10 +69,10 @@ struct StageInputs {
 }
 pub fn scene_token(race: u8) -> Option<&'static str> {
     Some(match race {
-        1 => "Human",
+        1 | 11 => "Human",
         2 | 8 => "Orc",
         3 | 7 => "Dwarf",
-        4 => "NightElf",
+        4 | 10 => "NightElf",
         5 => "Scourge",
         6 => "Tauren",
         _ => return None,

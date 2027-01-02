@@ -88,6 +88,8 @@ fn section(ui: &mut egui::Ui, label: &str) {
 #[path = "roster.rs"]
 mod roster;
 enum Action {
+    Gallery,
+    ShowLocal,
     Create,
     Preferences,
     Import,
@@ -118,7 +120,11 @@ pub fn settings_ui(
     mut selector: Option<ResMut<benilla_app::companion_renderer::CompanionSelectorBackground>>,
 ) -> Result {
     if let Some(selector) = selector.as_deref_mut() {
-        selector.visible = state.open && matches!(state.page, UiPage::Selector | UiPage::Create);
+        selector.visible = state.open
+            && matches!(
+                state.page,
+                UiPage::Selector | UiPage::Gallery | UiPage::Create
+            );
     }
     if !state.open {
         return Ok(());
@@ -162,7 +168,11 @@ pub fn settings_ui(
             if matches!(state.page, UiPage::Settings | UiPage::Management) {
                 if let Some(s)=&skin.value{s.paint_frame(ui,ui.max_rect().expand(24.));}
             }
-            if state.page==UiPage::Create{
+            if state.page==UiPage::Gallery{
+                if let Some(show)=state.gallery.as_mut().and_then(|g|g.show(ui,&skin.value,selector.as_deref_mut(),scene)){
+                    action=Some(if show {Action::ShowLocal}else{Action::CancelRoles});
+                }
+            }else if state.page==UiPage::Create{
                 if crate::creator::show(ui,&mut state.hall,&state.path,&skin.value,selector.as_deref_mut(),scene){action=Some(Action::CancelRoles)}
             }else if state.page==UiPage::Selector {
                 action = roster::show(ui, state, &skin.value, &mut resolver, selector.as_deref_mut(), scene);
@@ -430,6 +440,25 @@ pub fn settings_ui(
                 state.message = e;
             }
         }
+        Some(Action::Gallery) => {
+            state.message.clear();
+            state.page = UiPage::Gallery;
+        }
+        Some(Action::ShowLocal) => {
+            if let Some(g) = &state.gallery {
+                frame.0 = g.frame();
+                poller.set_url(String::new());
+                state.active_connection_id = None;
+                state.active_url = "local://wlk".into();
+                state.connection = "WLK 本地展示".into();
+                state.hall.welcome = false;
+                reveal.reset();
+                interaction.cancel();
+                state.open = false;
+                state.page = UiPage::Settings;
+                state.draft = state.settings.clone();
+            }
+        }
         Some(Action::Create) => {
             state.message.clear();
             if state.resources_ready && state.settings.data_dir == state.active_data_dir {
@@ -505,7 +534,7 @@ fn cache_controls(ui: &mut egui::Ui, skin: &Option<crate::skin::WowSkin>, state:
     let source = ui.add_enabled(
         !cache.busy() && !cache.confirm_clear,
         egui::TextEdit::singleline(&mut state.draft.data_dir)
-            .hint_text("粘贴原游戏 Data 文件夹的完整路径")
+            .hint_text("粘贴经典版或 WLK 3.3 的 Data 目录路径")
             .desired_width(f32::INFINITY),
     );
     let changed = state.draft.data_dir != state.settings.data_dir;
@@ -541,10 +570,17 @@ fn cache_controls(ui: &mut egui::Ui, skin: &Option<crate::skin::WowSkin>, state:
         if empty {
             ui.small("重新提取前，请在上方粘贴原游戏 Data 目录（含 MPQ 文件）。");
         } else {
-            ui.small("从原游戏 Data 目录提取到本机缓存，重启后生效。不会修改原文件或内置素材。");
+            ui.small("经典版和 WLK 分开缓存。提取后请重启，WLK 本地预览在角色选择页。");
         }
         let mut extract = false;
         ui.horizontal_wrapped(|ui| {
+            if state.gallery.is_some() && button(ui, skin, "切回经典版").clicked() {
+                match crate::wlk::classic() {
+                    Ok(path) => state.draft.data_dir = path.display().to_string(),
+                    Err(e) => state.message = e.to_string(),
+                }
+                return;
+            }
             let label = if changed && !empty {
                 "保存并提取"
             } else if cache.failed() {

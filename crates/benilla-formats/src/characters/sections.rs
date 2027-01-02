@@ -537,7 +537,13 @@ fn blit_over(dst: &mut BlpMipChain, src: &BlpMipChain, tile: Tile) {
         dst.is_rgba8() && src.is_rgba8(),
         "character-skin compositing needs decoded chains on both sides"
     );
-    let (tx, ty, tw, th) = tile;
+    // Wrath doubles the atlas dimensions. Some clothes still use Classic tiles.
+    let hd = (dst.width, dst.height) == (512, 512);
+    let (tx, ty, tw, th) = if hd {
+        (tile.0 * 2, tile.1 * 2, tile.2 * 2, tile.3 * 2)
+    } else {
+        tile
+    };
     let levels = dst.mips.len().min(src.mips.len());
     for i in 0..levels {
         let dw = (dst.width >> i).max(1) as usize;
@@ -546,15 +552,19 @@ fn blit_over(dst: &mut BlpMipChain, src: &BlpMipChain, tile: Tile) {
         let sh = (src.height >> i).max(1) as usize;
         let (ox, oy) = ((tx >> i) as usize, (ty >> i) as usize);
         let cw = ((tw >> i).max(1) as usize)
-            .min(sw)
+            .min(if hd { usize::MAX } else { sw })
             .min(dw.saturating_sub(ox));
         let ch = ((th >> i).max(1) as usize)
-            .min(sh)
+            .min(if hd { usize::MAX } else { sh })
             .min(dh.saturating_sub(oy));
         let (d, s) = (&mut dst.mips[i], &src.mips[i]);
         for row in 0..ch {
             for col in 0..cw {
-                let si = (row * sw + col) * 4;
+                let si = if hd {
+                    ((row * sh / ch) * sw + col * sw / cw) * 4
+                } else {
+                    (row * sw + col) * 4
+                };
                 let di = ((oy + row) * dw + (ox + col)) * 4;
                 if si + 4 > s.len() || di + 4 > d.len() {
                     continue;
@@ -1198,6 +1208,18 @@ mod tests {
             texels: crate::BlpTexels::Rgba8Unorm,
             mips: vec![px],
         }
+    }
+
+    #[test]
+    fn wrath_tiles_land_at_double_offsets_even_with_classic_clothes() {
+        let mut dst = chain(512, 512, vec![0; 512 * 512 * 4]);
+        blit_over(&mut dst, &chain(1, 1, vec![255; 4]), (128, 64, 1, 1));
+        for y in 128..130 {
+            for x in 256..258 {
+                assert_eq!(dst.mips[0][(y * 512 + x) * 4], 255);
+            }
+        }
+        assert_eq!(dst.mips[0][(64 * 512 + 128) * 4], 0);
     }
 
     #[test]

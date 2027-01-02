@@ -27,6 +27,19 @@ cargo run --release -p realm-companion -- --data /path/to/WoW/Data \
 
 On macOS use the menu-bar icon: the class icon → **设置…** or **选择角色…**. Right-click/F2 also opens settings. Left-drag moves the avatar. Settings is an independent window centered on the active desktop; there is no settings button drawn over the avatar. Multiple instances are supported, and each exits through its own menu or selection-page Exit action.
 
+## Wrath 3.3 local preview
+
+In **设置 → 资源管理**, choose the Wrath Data directory, click **保存并提取**, and restart. Open **选择角色 → WLK 本地预览** to try Blood Elves, Draenei and Death Knights on the desktop. The local selection lasts for the session. It creates no hall character and leaves the saved connection intact. To return, select a connected character. To change resource editions, restore the Classic Data path and restart after saving.
+
+The importer requires a Classic base for UI, audio and legacy visuals. The standalone app includes the local base. For a source build set `REALM_COMPANION_CLASSIC_DATA` to a Classic Data folder. Wrath has a separate `settings.resources-wlk-v1` cache. Use only your own local files. The importer reads the standard archives and locale patches through patch-3, skipping later and lettered custom patches. Wrath particle emitters are omitted. The preview uses existing stage backgrounds.
+
+```sh
+realm-companion --check-data "$WRATH_DATA"
+realm-companion --data "$WRATH_DATA" --cache-build
+realm-companion --data "$WRATH_DATA" --wlk-gallery
+realm-companion --data "$WRATH_DATA" --wlk-preview 10,1,6
+```
+
 ## Local resource cache
 
 Open **设置 → 资源管理**. Paste the original Data folder path and choose **保存并提取**. With the directory already saved, use **提取资源** or **重新提取**. The blue loading bar shows extraction followed by verification. Restart after extraction to use the cache. Keep the configured path unchanged even if the game is offline. This caches local assets including mounts, equipment, models and audio. Live status still requires a connection.
