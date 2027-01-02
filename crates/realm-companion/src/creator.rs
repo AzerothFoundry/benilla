@@ -15,7 +15,7 @@ const DIALS: [(&str, &str); 5] = [
     ("hair_color", "发色"),
     ("facial_hair", "特征"),
 ];
-const RACES: [&str; 12] = [
+pub(crate) const RACES: [&str; 12] = [
     "",
     "人类",
     "兽人",
@@ -29,7 +29,7 @@ const RACES: [&str; 12] = [
     "血精灵",
     "德莱尼",
 ];
-const JOBS: [&str; 12] = [
+pub(crate) const JOBS: [&str; 12] = [
     "",
     "战士",
     "圣骑士",

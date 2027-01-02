@@ -1147,6 +1147,17 @@ impl UiState {
         self.draft.selected_connection_id = self.settings.selected_connection_id.clone();
         self.draft.status_url = self.settings.status_url.clone();
         self.draft.position = self.settings.position;
+        if self.draft.data_dir != self.settings.data_dir
+            && wlk::detect(std::path::Path::new(&self.draft.data_dir))
+            && !wlk::detect(std::path::Path::new(&self.settings.data_dir))
+            && self.gallery.is_none()
+        {
+            self.draft.previous_classic_data = Some(self.settings.data_dir.clone());
+        } else if self.draft.data_dir != self.settings.data_dir
+            && !wlk::detect(std::path::Path::new(&self.draft.data_dir))
+        {
+            self.draft.previous_classic_data = None;
+        }
         let changed_resource = self.draft.data_dir != self.active_data_dir;
         self.settings = self.draft.save_merged(&self.settings, &self.path)?;
         self.draft = self.settings.clone();

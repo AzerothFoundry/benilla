@@ -574,11 +574,15 @@ fn cache_controls(ui: &mut egui::Ui, skin: &Option<crate::skin::WowSkin>, state:
         }
         let mut extract = false;
         ui.horizontal_wrapped(|ui| {
-            if state.gallery.is_some() && button(ui, skin, "切回经典版").clicked() {
-                match crate::wlk::classic() {
-                    Ok(path) => state.draft.data_dir = path.display().to_string(),
-                    Err(e) => state.message = e.to_string(),
-                }
+            if (state.gallery.is_some() || state.settings.previous_classic_data.is_some())
+                && button(ui, skin, "切回经典版").clicked()
+            {
+                state.draft.data_dir = state
+                    .settings
+                    .previous_classic_data
+                    .clone()
+                    .unwrap_or_default();
+                state.message = "请保存并重启，恢复经典版资源。".into();
                 return;
             }
             let label = if changed && !empty {

@@ -44,6 +44,8 @@ pub struct Settings {
     pub connections: Vec<Connection>,
     pub selected_connection_id: Option<String>,
     pub data_dir: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_classic_data: Option<String>,
     pub scale_percent: f32,
     pub always_on_top: bool,
     pub all_desktops: bool,
@@ -119,6 +121,7 @@ impl Default for Settings {
             status_url: DEFAULT_URL.into(),
             selected_connection_id: Some(c.id.clone()),
             connections: vec![c],
+            previous_classic_data: None,
             data_dir: std::env::var("WOW_DATA").unwrap_or_default(),
             scale_percent: 100.,
             always_on_top: true,
@@ -354,6 +357,7 @@ impl Settings {
             };
         }
         field!(data_dir);
+        field!(previous_classic_data);
         field!(scale_percent);
         field!(always_on_top);
         field!(all_desktops);

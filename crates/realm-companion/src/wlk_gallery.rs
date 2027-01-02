@@ -9,34 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
 
-const RACES: [&str; 12] = [
-    "",
-    "人类",
-    "兽人",
-    "矮人",
-    "暗夜精灵",
-    "亡灵",
-    "牛头人",
-    "侏儒",
-    "巨魔",
-    "",
-    "血精灵",
-    "德莱尼",
-];
-const JOBS: [&str; 12] = [
-    "",
-    "战士",
-    "圣骑士",
-    "猎人",
-    "潜行者",
-    "牧师",
-    "死亡骑士",
-    "萨满祭司",
-    "法师",
-    "术士",
-    "",
-    "德鲁伊",
-];
+use crate::creator::{JOBS, RACES};
 fn allowed(race: u8, job: u8) -> bool {
     match race {
         1 => matches!(job, 1 | 2 | 4 | 5 | 6 | 8 | 9),
