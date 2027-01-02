@@ -27,6 +27,7 @@ mod wlk_archive;
 mod wlk_dbc;
 mod wlk_gallery;
 mod wlk_model;
+mod wlk_options;
 use interaction::{dance_allowed, Interaction};
 mod settings;
 use poller::Poller;
@@ -344,8 +345,12 @@ fn main() -> AppExit {
             eprintln!("{e:#}");
             return AppExit::error();
         }
-        initial = g.frame();
-        open = false;
+        if gallery_requested {
+            local = None;
+        } else {
+            initial = g.frame();
+            open = false;
+        }
     }
     let mut app = App::new();
     app.init_resource::<benilla_app::companion_renderer::CompanionLocalGesture>();

@@ -25,6 +25,9 @@ impl Art<'_> {
         }
     }
     pub(crate) fn button(&self, ui: &Ui, r: Rect, label: &str, enabled: bool) -> bool {
+        self.confirm(ui, r, label, enabled, false)
+    }
+    pub(crate) fn confirm(&self, ui: &Ui, r: Rect, label: &str, enabled: bool, blue: bool) -> bool {
         let response = hit(ui, r);
         let down = response.is_pointer_button_down_on();
         let texture = if !enabled {
@@ -34,7 +37,10 @@ impl Art<'_> {
         } else {
             "Glue-Panel-Button-Up"
         };
-        self.draw(ui, texture, r, rect(0., 0., 0.578125, 0.75));
+        let src = rect(0., 0., 0.578125, 0.75);
+        if !blue || !self.draw(ui, &format!("{texture}-Blue"), r, src) {
+            self.draw(ui, texture, r, src);
+        }
         let color = if !enabled {
             Color32::GRAY
         } else if response.hovered() {

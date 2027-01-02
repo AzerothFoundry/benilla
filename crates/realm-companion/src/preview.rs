@@ -128,7 +128,13 @@ fn stage(
         ui.data_mut(|data| data.insert_temp(id, orbit));
     }
     selector.visible = true;
-    selector.set_avatar(appearance, creating, orbit.yaw, orbit.zoom);
+    // The local editor supplies its own Wrath starting gear.
+    selector.set_avatar(
+        appearance,
+        creating && appearance["_wrath_gallery"] != true,
+        orbit.yaw,
+        orbit.zoom,
+    );
     let painter = ui.painter_at(rect);
     let waiting = id.with("waiting");
     if let Some(image) = scene.filter(|_| selector.ready) {

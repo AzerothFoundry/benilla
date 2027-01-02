@@ -141,6 +141,9 @@ pub fn outfits(bytes: &[u8]) -> Result<Vec<u8>> {
 pub struct Gallery {
     rows: Vec<Outfit>,
     index: usize,
+    options: Value,
+    character: Value,
+    name: String,
     hide_helm: bool,
     hide_cloak: bool,
 }
@@ -153,7 +156,29 @@ impl Gallery {
             rows.iter().all(|r| allowed(r.race, r.job) && r.sex < 2),
             "试穿数据版本不兼容"
         );
+        ensure!(
+            chain.contains(r"companion\wrath\UI-CharacterCreate-Races.blp"),
+            "请重新提取 WLK 建角素材"
+        );
+        let mut options = crate::wlk_options::load(data)?;
+        for race in [1u8, 2, 3, 4, 5, 6, 7, 8, 10, 11] {
+            let jobs: Vec<u8> = [1, 2, 3, 4, 5, 7, 8, 9, 11, 6]
+                .into_iter()
+                .filter(|&job| allowed(race, job))
+                .collect();
+            for &job in &jobs {
+                for sex in 0..=1 {
+                    ensure!(
+                        rows.iter()
+                            .any(|r| (r.race, r.sex, r.job) == (race, sex, job)),
+                        "缺少 WLK 初装 {race}/{sex}/{job}"
+                    );
+                }
+            }
+            options[race.to_string()]["classes"] = json!(jobs);
+        }
         let mut gallery = Self {
+            options,
             rows,
             ..Self::default()
         };
@@ -166,6 +191,13 @@ impl Gallery {
             .iter()
             .position(|r| (r.race, r.sex, r.job) == (race, sex, job))
             .context("该种族与职业没有可用初装")?;
+        self.character = json!({"race":race,"sex":sex,"class_id":job,"_wrath_gallery":true});
+        for key in ["skin", "face", "hair_style", "hair_color", "facial_hair"] {
+            self.character[key] = self.options[race.to_string()][sex.to_string()][key][0]
+                .as_u64()
+                .unwrap_or_default()
+                .into();
+        }
         Ok(())
     }
     pub fn frame(&self) -> Value {
@@ -187,9 +219,19 @@ impl Gallery {
             [15476, 15475],
             [16125, 16126],
         ][race as usize][sex as usize];
-        json!({"connected":false,"_local_preview":true,"character":format!("{}{}",RACES[race as usize],JOBS[job as usize]),"class":job,
-        "appearance":{"race":race,"sex":sex,"display_id":display,"native_display_id":display,"skin":0,"face":0,"hair_style":0,"hair_color":0,"facial_hair":0,
-        "equipment":row.equipment,"hide_helm":self.hide_helm,"hide_cloak":self.hide_cloak},
+        let mut appearance = self.character.clone();
+        appearance["display_id"] = display.into();
+        appearance["native_display_id"] = display.into();
+        appearance["equipment"] = json!(row.equipment);
+        appearance["hide_helm"] = self.hide_helm.into();
+        appearance["hide_cloak"] = self.hide_cloak.into();
+        let name = if self.name.trim().is_empty() {
+            format!("{}{}", RACES[race as usize], JOBS[job as usize])
+        } else {
+            self.name.trim().to_owned()
+        };
+        json!({"connected":false,"_local_preview":true,"character":name,"class":job,
+        "appearance":appearance,
         "animation":{"sleeping":false,"moving":false,"stand_state":0,"dead":false,"mounted":false,"auras":[]}})
     }
     pub fn show(
@@ -202,158 +244,82 @@ impl Gallery {
         let Some(skin) = skin else {
             return ui.button("后退").clicked().then_some(false);
         };
-        let Some(row) = self.rows.get(self.index) else {
-            ui.label("缺少 WLK 试穿数据");
-            return ui.button("后退").clicked().then_some(false);
-        };
-        let (mut race, mut sex, mut job) = (row.race, row.sex, row.job);
         let canvas = ui.max_rect().expand(24.);
         ui.set_clip_rect(canvas);
+        let w = canvas.width();
         let art = Art(skin);
-        let center = canvas.center().x;
-        let arrows = glue::rotation_buttons(ui, pos2(center - 40., canvas.bottom() - 49.));
-        let turn = if arrows[0].is_pointer_button_down_on() {
-            -2.
-        } else if arrows[1].is_pointer_button_down_on() {
-            2.
-        } else {
-            0.
-        };
+        let arrows = glue::rotation_buttons(ui, pos2(237., 718.));
         if let Some(sel) = selector {
-            sel.race = Some(race);
-            crate::preview::roster_stage(ui, canvas, scene, sel, &self.frame()["appearance"], turn);
+            crate::preview::creator_stage(
+                ui,
+                canvas,
+                scene,
+                sel,
+                &self.frame()["appearance"],
+                glue::turn(&arrows),
+            );
         }
         glue::paint_rotation(ui, &art, &arrows);
-        let x = canvas.right() - 265.;
-        let panel = rect(x, 15., 260., 655.);
-        skin.paint_selector(ui, panel);
-        let title = |ui: &egui::Ui, x, y, label: &str, size| {
-            text(ui, pos2(x, y), Align2::CENTER_CENTER, label, size, GOLD)
-        };
-        title(ui, x + 130., 44., "巫妖王之怒 · 试穿", 20.);
-        for (col, (faction, ids)) in [("联盟", [1, 3, 4, 7, 11]), ("部落", [2, 5, 6, 8, 10])]
-            .into_iter()
-            .enumerate()
-        {
-            let left = x + 15. + col as f32 * 117.;
-            title(ui, left + 56., 78., faction, 16.);
-            for (i, id) in ids.into_iter().enumerate() {
-                if choice(
-                    ui,
-                    rect(left, 95. + i as f32 * 34., 112., 32.),
-                    RACES[id as usize],
-                    race == id,
-                    true,
-                ) {
-                    race = id;
-                }
-            }
-        }
-        for (i, name) in ["男性", "女性"].into_iter().enumerate() {
-            if choice(
-                ui,
-                rect(x + 15. + i as f32 * 117., 279., 112., 32.),
-                name,
-                sex == i as u8,
-                true,
-            ) {
-                sex = i as u8;
-            }
-        }
-        title(ui, x + 130., 341., "职业初装", 18.);
-        if !allowed(race, job) {
-            job = 6;
-        }
-        for (i, id) in [1, 2, 3, 4, 5, 6, 7, 8, 9, 11].into_iter().enumerate() {
-            let r = rect(
-                x + 15. + (i % 2) as f32 * 117.,
-                361. + (i / 2) as f32 * 35.,
-                112.,
-                33.,
-            );
-            if choice(ui, r, JOBS[id as usize], job == id, allowed(race, id)) {
-                job = id;
-            }
-        }
-        let _ = self.select(race, sex, job);
-        ui.scope_builder(
-            egui::UiBuilder::new().max_rect(rect(x + 24., 546., 215., 110.)),
-            |ui| {
-                skin.checkbox(ui, &mut self.hide_helm, "隐藏头盔");
-                skin.checkbox(ui, &mut self.hide_cloak, "隐藏披风");
-            },
-        );
-        title(
-            ui,
-            center,
-            canvas.bottom() - 111.,
-            &format!("{} · {}", RACES[race as usize], JOBS[job as usize]),
-            22.,
-        );
-        skin.paint_selector(ui, rect(12., 14., 315., 82.));
-        title(ui, 169., 41., "本地试穿", 18.);
+        crate::creator::left_panel(ui, &art, &mut self.character, &self.options);
+        let c = &self.character;
+        self.index = self
+            .rows
+            .iter()
+            .position(|r| c["race"] == r.race && c["sex"] == r.sex && c["class_id"] == r.job)?;
+        crate::creator::right_panels(ui, &art, c, w);
+        let mid = w / 2. + 8.;
         text(
             ui,
-            pos2(169., 67.),
+            pos2(mid, 668.),
             Align2::CENTER_CENTER,
-            "仅在本机展示，不会创建服务器角色。",
-            15.,
-            Color32::WHITE,
+            "名字",
+            18.,
+            GOLD,
         );
-        if art.button(
+        let input = rect(mid - 78., 678., 156., 40.);
+        skin.create_panel(ui, input, false, true);
+        ui.put(
+            input.shrink2(egui::vec2(14., 8.)),
+            egui::TextEdit::singleline(&mut self.name)
+                .hint_text("可选")
+                .char_limit(12)
+                .frame(false)
+                .text_color(Color32::WHITE),
+        );
+        text(
             ui,
-            rect(x + 65., canvas.bottom() - 60., 130., 35.),
-            "后退",
-            true,
-        ) || ui.input(|i| i.key_pressed(egui::Key::Escape))
-        {
-            return Some(false);
-        }
-        if art.button(
+            pos2(mid, 738.),
+            Align2::CENTER_CENTER,
+            "仅在本机展示，不会创建月影大厅角色",
+            15.,
+            GOLD,
+        );
+        ui.scope_builder(
+            egui::UiBuilder::new().max_rect(rect(335., 723., 238., 38.)),
+            |ui| {
+                ui.horizontal(|ui| {
+                    skin.checkbox(ui, &mut self.hide_helm, "隐藏头盔");
+                    skin.checkbox(ui, &mut self.hide_cloak, "隐藏披风");
+                });
+            },
+        );
+        if art.confirm(
             ui,
-            rect(center - 110., canvas.bottom() - 90., 220., 60.),
+            rect(w - 190., 678., 160., 35.),
             "在桌面展示",
             true,
+            c["class_id"] == 6,
         ) {
             return Some(true);
+        }
+        if art.button(ui, rect(w - 170., 718., 120., 30.), "后退", true)
+            || ui.input(|i| i.key_pressed(egui::Key::Escape))
+        {
+            return Some(false);
         }
         None
     }
 }
-
-fn choice(ui: &egui::Ui, r: egui::Rect, label: &str, on: bool, enabled: bool) -> bool {
-    let response = ui.interact(
-        r,
-        ui.id().with(("fitting", r.left() as i32, r.top() as i32)),
-        egui::Sense::click(),
-    );
-    let hover = enabled && response.hovered();
-    let color = if on {
-        GOLD
-    } else if !enabled {
-        Color32::from_gray(130)
-    } else {
-        Color32::WHITE
-    };
-    ui.painter().rect_filled(
-        r,
-        3.,
-        if on {
-            Color32::from_rgb(89, 47, 14)
-        } else if hover {
-            Color32::from_rgb(64, 55, 42)
-        } else {
-            Color32::from_black_alpha(95)
-        },
-    );
-    if on || hover {
-        ui.painter()
-            .rect_stroke(r, 3., (1., color), egui::StrokeKind::Inside);
-    }
-    text(ui, r.center(), Align2::CENTER_CENTER, label, 16., color);
-    enabled && response.clicked()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

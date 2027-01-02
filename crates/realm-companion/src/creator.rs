@@ -15,7 +15,7 @@ const DIALS: [(&str, &str); 5] = [
     ("hair_color", "发色"),
     ("facial_hair", "特征"),
 ];
-const RACES: [&str; 9] = [
+const RACES: [&str; 12] = [
     "",
     "人类",
     "兽人",
@@ -25,6 +25,9 @@ const RACES: [&str; 9] = [
     "牛头人",
     "侏儒",
     "巨魔",
+    "",
+    "血精灵",
+    "德莱尼",
 ];
 const JOBS: [&str; 12] = [
     "",
@@ -33,7 +36,7 @@ const JOBS: [&str; 12] = [
     "猎人",
     "潜行者",
     "牧师",
-    "",
+    "死亡骑士",
     "萨满祭司",
     "法师",
     "术士",
@@ -118,26 +121,40 @@ impl Art<'_> {
         response.on_hover_text(label).clicked()
     }
 }
-fn race_uv(id: usize, sex: usize) -> Rect {
+fn race_uv(id: usize, sex: usize, wrath: bool) -> Rect {
+    if wrath {
+        let cell = [0, 0, 11, 1, 3, 9, 8, 2, 10, 0, 12, 4][id] + 16 * sex;
+        return rect((cell % 8) as f32 / 8., (cell / 8) as f32 / 4., 0.125, 0.25);
+    }
     let i = [0, 0, 7, 1, 3, 5, 4, 2, 6][id] + 8 * sex;
     uv((i % 4 * 64) as f32, (i / 4 * 64) as f32, 64., 64.)
 }
 fn job_uv(id: usize) -> Rect {
+    if id == 6 {
+        return uv(64., 128., 63., 64.);
+    }
     let (x, y, w, h) = crate::icon::class_rect(id as u8).unwrap_or((0, 0, 64, 64));
     uv(x as f32, y as f32, w as f32, h as f32)
 }
 const RACE: &str = "UI-CharacterCreate-Races";
 const CLASS: &str = "UI-CharacterCreate-Classes";
-fn left_panel(ui: &mut Ui, art: &Art, c: &mut Value, options: &Value) {
+pub(crate) fn left_panel(ui: &mut Ui, art: &Art, c: &mut Value, options: &Value) {
+    let wrath = art.0.wrath;
+    let size = if wrath { 45. } else { 48. };
     ui.painter().rect_filled(
-        rect(25., 78., 212., 675.),
+        rect(25., if wrath { 60. } else { 78. }, 212., 675.),
         0.,
         Color32::from_black_alpha(125),
     );
     art.draw(
         ui,
         "UI-CharacterCreate-Background",
-        rect(25., 74., 218., 680.),
+        rect(
+            25.,
+            if wrath { 60. } else { 74. },
+            218.,
+            if wrath { 700. } else { 680. },
+        ),
         rect(0., 0., 1., 1.),
     );
     for (y, h, top, span) in [
@@ -148,46 +165,73 @@ fn left_panel(ui: &mut Ui, art: &Art, c: &mut Value, options: &Value) {
         art.draw(
             ui,
             "UI-CharacterCreate-OuterBorder",
-            rect(19., y, 224., h),
+            rect(
+                19.,
+                if wrath { y - 14. } else { y },
+                224.,
+                if wrath && y == 550. { 228. } else { h },
+            ),
             uv(0., top, 224., span),
         );
     }
     art.draw(
         ui,
         "UI-CharacterCreate-Banners",
-        rect(1., 134., 256., 259.),
+        if wrath {
+            rect(3., 120., 256., 500.)
+        } else {
+            rect(1., 134., 256., 259.)
+        },
         rect(0., 0., 1., 1.),
     );
     if let Some(logo) = &art.0.selector_logo {
         ui.painter().image(
             logo.id(),
-            rect(3., 7., 256., 128.),
+            rect(3., if wrath { -10. } else { 7. }, 256., 128.),
             rect(0., 0., 1., 1.),
             Color32::WHITE,
         );
     }
     let sex = c["sex"].as_u64().unwrap_or_default() as usize;
-    for (x, title, ids) in [(61., "联盟", [1, 3, 4, 7]), (155., "部落", [2, 5, 6, 8])] {
+    for (x, title, ids) in [
+        (61., "联盟", [1, 3, 4, 7, 11]),
+        (155., "部落", [2, 5, 6, 8, 10]),
+    ] {
         text(
             ui,
-            pos2(x + 19., 122.),
+            pos2(x + 19., if wrath { 110. } else { 122. }),
             Align2::CENTER_CENTER,
             title,
             16.,
             GOLD,
         );
         for (row, id) in ids.into_iter().enumerate() {
+            if id > 8 && (!wrath || options[id.to_string()].is_null()) {
+                continue;
+            }
             if art.icon(
                 ui,
-                rect(x, 142. + 53. * row as f32, 48., 48.),
+                rect(
+                    if wrath { x + 2. } else { x },
+                    if wrath {
+                        128. + 50. * row as f32
+                    } else {
+                        142. + 53. * row as f32
+                    },
+                    size,
+                    size,
+                ),
                 RACE,
-                race_uv(id, sex),
+                race_uv(id, sex, wrath),
                 RACES[id],
                 c["race"] == id,
             ) && c["race"] != id
             {
                 c["race"] = id.into();
-                c["class_id"] = options[id.to_string()]["classes"][0].clone();
+                let classes = &options[id.to_string()]["classes"];
+                if !wrath || !classes.as_array().unwrap().contains(&c["class_id"]) {
+                    c["class_id"] = classes[0].clone();
+                }
                 randomize(c, &options[id.to_string()][sex.to_string()]);
             }
         }
@@ -197,7 +241,11 @@ fn left_panel(ui: &mut Ui, art: &Art, c: &mut Value, options: &Value) {
     for (i, label) in ["男性", "女性"].into_iter().enumerate() {
         if art.icon(
             ui,
-            rect(81. + i as f32 * 53., 377., 48., 48.),
+            if wrath {
+                rect(88. + i as f32 * 50., 388., 45., 45.)
+            } else {
+                rect(81. + i as f32 * 53., 377., 48., 48.)
+            },
             "UI-CharacterCreate-Gender",
             rect(i as f32 * 0.5, 0., 0.5, 1.),
             label,
@@ -214,15 +262,34 @@ fn left_panel(ui: &mut Ui, art: &Art, c: &mut Value, options: &Value) {
     }
     for (n, v) in list.iter().enumerate() {
         let id = v.as_u64().unwrap() as usize;
-        let r = rect(
-            55. + (n % 3) as f32 * 52.,
-            443. + (n / 3) as f32 * 48.,
-            48.,
-            48.,
-        );
+        let r = if wrath {
+            rect(
+                36. + (n % 4) as f32 * 49.,
+                463. + (n / 4) as f32 * 45.,
+                45.,
+                45.,
+            )
+        } else {
+            rect(
+                55. + (n % 3) as f32 * 52.,
+                443. + (n / 3) as f32 * 48.,
+                48.,
+                48.,
+            )
+        };
         if art.icon(ui, r, CLASS, job_uv(id), JOBS[id], c["class_id"] == id) {
             c["class_id"] = v.clone()
         }
+    }
+    if wrath {
+        text(
+            ui,
+            pos2(131., 447.),
+            Align2::CENTER_CENTER,
+            JOBS[c["class_id"].as_u64().unwrap() as usize],
+            16.,
+            GOLD,
+        );
     }
     let dials = &group[c["sex"].to_string()];
     for (row, (key, label)) in DIALS.into_iter().enumerate() {
@@ -240,7 +307,7 @@ fn left_panel(ui: &mut Ui, art: &Art, c: &mut Value, options: &Value) {
             (4, _, true) => "刺环",
             _ => label,
         };
-        let y = 554. + row as f32 * 32.;
+        let y = if wrath { 563. } else { 554. } + row as f32 * 32.;
         for (x, w, u, span) in [
             (27., 25., 0., 25.),
             (52., 109., 25., 78.),
@@ -284,16 +351,21 @@ fn left_panel(ui: &mut Ui, art: &Art, c: &mut Value, options: &Value) {
         }
         c[key] = values[i].clone();
     }
-    if art.button(ui, rect(77., 719., 112., 30.), "随机选择", true) {
+    if art.button(
+        ui,
+        rect(77., if wrath { 724. } else { 719. }, 112., 30.),
+        "随机选择",
+        true,
+    ) {
         randomize(c, dials)
     }
 }
 
-fn right_panels(ui: &mut Ui, art: &Art, c: &Value, w: f32) {
+pub(crate) fn right_panels(ui: &mut Ui, art: &Art, c: &Value, w: f32) {
     let race = c["race"].as_u64().unwrap() as usize;
     let job = c["class_id"].as_u64().unwrap() as usize;
     let sex = c["sex"].as_u64().unwrap() as usize;
-    let horde = matches!(race, 2 | 5 | 6 | 8);
+    let horde = matches!(race, 2 | 5 | 6 | 8 | 10);
     let stories = crate::heritage::story(race, job);
     let x = w - 260.;
     for (idx, (title, kind, src, y, h)) in [
@@ -304,7 +376,13 @@ fn right_panels(ui: &mut Ui, art: &Art, c: &Value, w: f32) {
             20.,
             160.,
         ),
-        (RACES[race], RACE, race_uv(race, sex), 190., 260.),
+        (
+            RACES[race],
+            RACE,
+            race_uv(race, sex, art.0.wrath),
+            190.,
+            260.,
+        ),
         (JOBS[job], CLASS, job_uv(job), 460., 210.),
     ]
     .into_iter()
@@ -518,6 +596,27 @@ pub fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wrath_atlas_keeps_both_genders_and_the_death_knight_distinct() {
+        for sex in 0..=1 {
+            for race in 1..=8 {
+                let classic = race_uv(race, sex, false);
+                let wrath = race_uv(race, sex, true);
+                assert_eq!(classic.left(), 2. * wrath.left());
+                assert_eq!(classic.top(), wrath.top());
+            }
+            assert_eq!(
+                race_uv(10, sex, true),
+                rect(0.5, 0.25 + sex as f32 * 0.5, 0.125, 0.25)
+            );
+            assert_eq!(
+                race_uv(11, sex, true),
+                rect(0.5, sex as f32 * 0.5, 0.125, 0.25)
+            );
+        }
+        assert_eq!(job_uv(6), uv(64., 128., 63., 64.));
+    }
 
     #[test]
     fn creation_icons_dials_and_name_use_native_hit_targets() {
