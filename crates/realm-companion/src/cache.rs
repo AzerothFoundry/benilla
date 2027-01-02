@@ -24,6 +24,8 @@ struct Record {
     source: PathBuf,
     generation: String,
     count: usize,
+    #[serde(default)]
+    skipped: usize,
     bytes: u64,
     hashes: BTreeMap<String, String>,
 }
@@ -42,6 +44,19 @@ impl Progress {
 fn root(config: &Path) -> PathBuf {
     config.with_extension("resources-v1")
 }
+pub fn root_for(config: &Path, source: &Path) -> PathBuf {
+    let wrath = config.with_extension("resources-wlk-v1");
+    if crate::wlk::detect(source)
+        || (!source.as_os_str().is_empty()
+            && !source.is_dir()
+            && read_record(&wrath).is_ok_and(|r| r.source == source))
+    {
+        wrath
+    } else {
+        root(config)
+    }
+}
+
 fn regular_folder(dir: &Path) -> bool {
     dir.symlink_metadata()
         .is_ok_and(|m| m.is_dir() && !m.is_symlink())
@@ -207,13 +222,24 @@ impl Drop for Pending {
 fn build(root: &Path, source: &Path, progress: &Progress) -> Result<Record> {
     let _guard = lock(root)?;
     collect(root);
-    let chain = validate_source(source)?;
+    let wrath = crate::wlk::detect(source);
+    let chain = if wrath {
+        validate_source(&crate::wlk::classic()?).context("经典版基础资源检查失败")?
+    } else {
+        validate_source(source)?
+    };
     ensure!(
         !source.canonicalize()?.starts_with(root.canonicalize()?),
         "请使用原游戏 Data 目录，不可从缓存生成缓存"
     );
     progress.check()?;
-    let paths = crate::cache_plan::plan(&chain)?;
+    let mut paths = crate::cache_plan::plan(&chain)?;
+    let overlay = if wrath {
+        Some(crate::wlk::Overlay::open(source, &chain, &mut paths)?)
+    } else {
+        None
+    };
+    progress.check()?;
     ensure!(!paths.is_empty(), "找不到桌宠资源");
     progress.total.store(paths.len() * 2, Ordering::Relaxed);
     let name = format!(
@@ -235,30 +261,71 @@ fn build(root: &Path, source: &Path, progress: &Progress) -> Result<Record> {
     }
     let mut hashes = BTreeMap::new();
     let mut bytes = 0;
-    for (&archive, group) in VANILLA_BASE_ORDER.iter().zip(groups) {
+    // Hash the actual converted bytes before packing. Re-reading a source MPQ
+    // cannot verify a translated model, and converting all tracks twice is costly.
+    let write_shard = |(archive, group): (&&str, &Vec<String>)| -> Result<_> {
         progress.check()?;
         let output = data.join(archive);
-        crate::cache_pack::write(&output, &group, |p| {
+        let mut checks = Vec::new();
+        crate::cache_pack::write(&output, group, |p| {
             progress.check()?;
-            let content = chain
-                .read(p)
-                .with_context(|| format!("读取资源失败：{p}"))?;
+            let content = match &overlay {
+                Some(wlk) => wlk.read(&chain, p),
+                None => chain.read(p).map(Some),
+            }
+            .with_context(|| format!("读取资源失败：{p}"))?;
+            if let Some(bytes) = &content {
+                checks.push((p.to_owned(), blake3::hash(bytes)));
+            } else {
+                // An omitted optional model has no readback step.
+                progress.done.fetch_add(1, Ordering::Relaxed);
+            }
             progress.done.fetch_add(1, Ordering::Relaxed);
             Ok(content)
         })
         .with_context(|| format!("写入 {archive} 失败"))?;
-        OpenOptions::new().write(true).open(&output)?.sync_all()?;
-        bytes += output.metadata()?.len();
-        hashes.insert(archive.to_owned(), digest(&output)?);
+        Ok((
+            (*archive).to_owned(),
+            output.metadata()?.len(),
+            digest(&output)?,
+            checks,
+        ))
+    };
+    let shards = VANILLA_BASE_ORDER.iter().zip(&groups).collect::<Vec<_>>();
+    let mut checks = Vec::with_capacity(paths.len());
+    for batch in shards.chunks(if wrath { 4 } else { 1 }) {
+        thread::scope(|scope| -> Result<()> {
+            let workers = batch
+                .iter()
+                .map(|&args| scope.spawn(move || write_shard(args)))
+                .collect::<Vec<_>>();
+            for worker in workers {
+                let (archive, size, hash, entries) = worker
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("资源转换线程异常"))??;
+                hashes.insert(archive, hash);
+                bytes += size;
+                checks.extend(entries);
+            }
+            Ok(())
+        })?;
     }
+    let skipped = overlay
+        .as_ref()
+        .map(crate::wlk::Overlay::finish)
+        .transpose()?
+        .unwrap_or(0);
     let trial = validate_source(&data).context("新缓存资源检查失败")?;
-    for path in &paths {
+    for (path, expected) in &checks {
         progress.check()?;
         ensure!(
-            chain.read(path)? == trial.read(path)?,
+            blake3::hash(&trial.read(path)?) == *expected,
             "回读内容不一致：{path}"
         );
         progress.done.fetch_add(1, Ordering::Relaxed);
+    }
+    if wrath {
+        crate::wlk_gallery::Gallery::load(&data).context("WLK 试穿数据校验失败")?;
     }
     drop(trial);
     progress.check()?;
@@ -266,7 +333,8 @@ fn build(root: &Path, source: &Path, progress: &Progress) -> Result<Record> {
         version: VERSION,
         source: source.to_owned(),
         generation: name,
-        count: paths.len(),
+        count: checks.len(),
+        skipped,
         bytes,
         hashes,
     };
@@ -279,7 +347,12 @@ fn clear(root: &Path, source: &Path, progress: &Progress) -> Result<()> {
     progress.check()?;
     let _guard = lock(root)?;
     if root.join(INDEX).exists() {
-        validate_source(source).context("原目录不可用，已保留缓存")?;
+        if crate::wlk::detect(source) {
+            crate::wlk::check(source).context("WLK 原目录不可用，已保留缓存")?;
+            validate_source(&crate::wlk::classic()?).context("经典版基础资源不可用，已保留缓存")?;
+        } else {
+            validate_source(source).context("原目录不可用，已保留缓存")?;
+        }
         ensure!(
             !source.canonicalize()?.starts_with(root.canonicalize()?),
             "原目录必须位于缓存之外"
@@ -291,8 +364,17 @@ fn clear(root: &Path, source: &Path, progress: &Progress) -> Result<()> {
     Ok(())
 }
 
+fn optional_note(skipped: usize) -> String {
+    if skipped == 0 {
+        String::new()
+    } else {
+        format!(" · {skipped} 个可选模型回退或跳过")
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct CacheUi {
+    config: PathBuf,
     root: PathBuf,
     source: PathBuf,
     pub(crate) mounted: Option<String>,
@@ -308,7 +390,18 @@ pub(crate) struct CacheUi {
 impl CacheUi {
     pub(crate) fn runtime(config: &Path, source: &str) -> Self {
         let mut state = Self::open(config, source);
-        if cfg!(target_os = "macos") && state.mounted.is_none() {
+        if crate::wlk::detect(Path::new(source)) && state.mounted.is_none() {
+            match crate::wlk::classic() {
+                Ok(path) => {
+                    state.mounted = Some(path.to_string_lossy().into_owned());
+                    state.status = "暂用经典版素材，请提取 WLK 资源后重启。".into();
+                }
+                Err(error) => {
+                    state.failed = true;
+                    state.status = error.to_string();
+                }
+            }
+        } else if cfg!(target_os = "macos") && state.mounted.is_none() {
             let bundled = std::env::current_exe().ok().and_then(|exe| {
                 let contents = exe.parent()?.parent()?;
                 Some(contents.join("Resources/Data"))
@@ -327,7 +420,8 @@ impl CacheUi {
 
     pub(crate) fn open(config: &Path, source: &str) -> Self {
         let mut state = Self {
-            root: root(config),
+            config: config.to_owned(),
+            root: root_for(config, Path::new(source)),
             source: source.into(),
             status: "当前使用原游戏目录".into(),
             mounted: None,
@@ -354,12 +448,21 @@ impl CacheUi {
                 bail!("原目录已更换，请重新生成缓存")
             }
             let (data, lease) = inspect(&state.root, &r)?;
-            Ok((data, lease, r.bytes))
+            Ok((data, lease, r.bytes, r.skipped))
         }) {
-            Ok((data, lease, bytes)) => {
+            Ok((data, lease, bytes, skipped)) => {
                 state.mounted = Some(data);
                 state.lease = Some(lease);
-                state.status = format!("正在使用精简缓存 · {:.1} MiB", bytes as f64 / 1048576.);
+                let kind = if state.root == root(config) {
+                    ""
+                } else {
+                    "WLK "
+                };
+                state.status = format!(
+                    "正在使用{kind}精简缓存 · {:.1} MiB{}",
+                    bytes as f64 / 1048576.,
+                    optional_note(skipped)
+                );
             }
             Err(err) => {
                 state.failed = true;
@@ -371,6 +474,9 @@ impl CacheUi {
     pub(crate) fn poll(&mut self, configured: &str) {
         if self.source != Path::new(configured) {
             self.source = configured.into();
+            self.root = root_for(&self.config, &self.source);
+            self.ready = self.root.join(INDEX).is_file();
+            self.failed = false;
             self.confirm_clear = false;
             self.restart = true;
             self.status = "资源目录已改变，重启后读取新目录。".into();
@@ -383,15 +489,16 @@ impl CacheUi {
             self.failed = response.is_err();
             self.status = match response {
                 Ok(Some(r)) => {
-                    self.ready = true;
+                    self.ready = self.root.join(INDEX).is_file();
                     self.restart = true;
                     if r.source != self.source {
                         "生成期间目录已更改，请为新目录重新生成。".into()
                     } else {
                         format!(
-                            "缓存已验证 · {} 项 · {:.1} MiB，重启后使用",
+                            "缓存已验证 · {} 项 · {:.1} MiB{}，重启后使用",
                             r.count,
-                            r.bytes as f64 / 1048576.
+                            r.bytes as f64 / 1048576.,
+                            optional_note(r.skipped)
                         )
                     }
                 }
@@ -486,11 +593,14 @@ impl Drop for CacheUi {
     }
 }
 pub(crate) fn cli(action: &str, config: &Path, source: &str) -> Result<()> {
-    let root = root(config);
+    let root = root_for(config, Path::new(source));
     match action {
         "--cache-build" => {
             let r = build(&root, Path::new(source), &Progress::default())?;
-            println!("{} files, {} bytes, restart to use cache", r.count, r.bytes);
+            println!(
+                "{} files, {} bytes, {} optional fallbacks or omissions, restart to use cache",
+                r.count, r.bytes, r.skipped
+            );
         }
         "--cache-clear" => clear(&root, Path::new(source), &Progress::default())?,
         _ => {
@@ -540,6 +650,24 @@ mod tests {
         path
     }
     #[test]
+    fn switching_versions_keeps_their_cache_roots_separate() {
+        let sandbox = Sandbox::new();
+        let source = sandbox.0.join("Data");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("LiChKiNg.MPQ"), b"broken").unwrap();
+        let config = sandbox.config();
+        let classic = root(&config);
+        let wrath = config.with_extension("resources-wlk-v1");
+        let mut state = CacheUi::open(&config, "original");
+        assert_eq!(state.root, classic);
+        state.poll(source.to_str().unwrap());
+        assert_eq!(state.root, wrath);
+        assert_eq!(root_for(&config, &sandbox.0), wrath);
+        state.poll("original");
+        assert_eq!(state.root, classic);
+    }
+
+    #[test]
     fn interrupted_or_in_use_cache_is_collected_only_when_safe() {
         let sandbox = Sandbox::new();
         let dir = root(&sandbox.config());
@@ -553,6 +681,7 @@ mod tests {
             source: "/not-mounted".into(),
             generation: "gen-00000000000000000000000000000001".into(),
             count: 1,
+            skipped: 0,
             bytes: 100,
             hashes: Default::default(),
         };

@@ -22,7 +22,7 @@ fn words(out: &mut impl Write, data: &[u32]) -> Result<()> {
 pub fn write(
     path: &Path,
     names: &[String],
-    mut read: impl FnMut(&str) -> Result<Vec<u8>>,
+    mut read: impl FnMut(&str) -> Result<Option<Vec<u8>>>,
 ) -> Result<()> {
     ensure!(names.len() < 1 << 20, "too many cache entries");
     let count = names.len() + 1;
@@ -34,16 +34,21 @@ pub fn write(
     let mut pos = 32u32;
     let mut packed = Vec::new();
     let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
-    for (index, name) in names
-        .iter()
-        .map(String::as_str)
-        .chain(["(listfile)"])
-        .enumerate()
-    {
+    let mut list = String::new();
+    for name in names.iter().map(String::as_str).chain(["(listfile)"]) {
         ensure!(
             name.is_ascii() && !name.contains(['\r', '\n', '\0']),
             "invalid cache path"
         );
+        let index = blocks.len() / 4;
+        let raw = if name == "(listfile)" {
+            std::mem::take(&mut list).into_bytes()
+        } else {
+            let Some(bytes) = read(name)? else { continue };
+            list.push_str(name);
+            list.push_str("\r\n");
+            bytes
+        };
         let key = [
             hash_string(name, hash_type::NAME_A),
             hash_string(name, hash_type::NAME_B),
@@ -58,11 +63,6 @@ pub fn write(
             ensure!(row[..2] != key, "duplicate MPQ key for {name}");
             slot = (slot + 1) & (slots - 1);
         }
-        let raw = if index == names.len() {
-            (names.join("\r\n") + "\r\n").into_bytes()
-        } else {
-            read(name)?
-        };
         let size = u32::try_from(raw.len())?;
         packed.clear();
         packed.resize((raw.len().div_ceil(SECTOR) + 1) * 4, 0);
@@ -91,6 +91,7 @@ pub fn write(
         pos = u32::try_from(u64::from(pos) + bytes.len() as u64)?;
         out.write_all(bytes)?;
     }
+    let count = blocks.len() / 4;
     let block_pos = u32::try_from(u64::from(pos) + hashes.len() as u64 * 4)?;
     let total = u32::try_from(u64::from(block_pos) + blocks.len() as u64 * 4)?;
     encrypt_block(
@@ -135,21 +136,29 @@ mod tests {
                 .duration_since(std::time::UNIX_EPOCH)?
                 .as_nanos()
         ));
-        let names = vec![r"creature\horse.m2".to_owned(), "tiny.blp".to_owned()];
+        let names = vec![
+            r"creature\horse.m2".to_owned(),
+            "tiny.blp".to_owned(),
+            "unsupported.m2".to_owned(),
+        ];
         let mut model = vec![42; 2 * SECTOR];
         model.extend_from_slice(b"tail");
         write(&path, &names, |name| {
-            Ok(if name == names[0] {
+            if name == "unsupported.m2" {
+                return Ok(None);
+            }
+            Ok(Some(if name == names[0] {
                 model.clone()
             } else {
                 b"tiny".to_vec()
-            })
+            }))
         })?;
         assert!(write(&path, &[], |_| unreachable!()).is_err());
         assert!(path.metadata()?.len() < model.len() as u64);
         let archive = benilla_mpq::Archive::open(&path)?;
         assert_eq!(archive.read_file(r"Creature\Horse.M2")?, model);
         assert_eq!(archive.read_file("tiny.blp")?, b"tiny");
+        assert!(!archive.contains("unsupported.m2"));
         assert_eq!(
             archive.read_file("(listfile)")?,
             b"creature\\horse.m2\r\ntiny.blp\r\n"
