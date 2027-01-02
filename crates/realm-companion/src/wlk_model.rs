@@ -463,6 +463,8 @@ pub fn convert(
                 0x2c => out.copy(pos + 96, &row[76..88]),
                 0xf0 => out.copy(pos + 6, &[0, 0]),
                 0x110 => {
+                    // Each preceding spline track grows by 8 bytes. Both camera
+                    // bases must move with the tracks, even for still glue stages.
                     out.copy(pos + 44, &row[36..48]);
                     out.copy(pos + 84, &row[68..80]);
                 }
@@ -624,5 +626,36 @@ mod tests {
         for len in 0..320 {
             assert!(convert("hero.m2", &m[..len], files).is_err());
         }
+    }
+    #[test]
+    fn stage_camera_keeps_the_lens_bases_lookup_and_spline_offsets() {
+        let mut m = header();
+        m.resize(540, 0);
+        pair(&mut m, 0x110, 1, 320);
+        pair(&mut m, 0x118, 1, 420);
+        let scalar = |b: &mut [u8], at, v: f32| put(b, at, v.to_bits() as usize);
+        put(&mut m, 320, u32::MAX as usize);
+        scalar(&mut m, 324, 0.9);
+        scalar(&mut m, 328, 500.);
+        scalar(&mut m, 332, 0.25);
+        scalar(&mut m, 356, 4.);
+        scalar(&mut m, 396, 1.);
+        for (track, offsets, values, delta) in [(336, 424, 460, 0.5), (368, 440, 496, -0.5)] {
+            put(&mut m, track, 0xffff0000);
+            pair(&mut m, track + 4, 1, offsets);
+            pair(&mut m, track + 12, 1, offsets + 8);
+            pair(&mut m, offsets, 1, 456);
+            pair(&mut m, offsets + 8, 1, values);
+            scalar(&mut m, values, delta);
+        }
+        let data = convert("scene.m2", &m, |_| Some(view())).unwrap();
+        assert_eq!(benilla_m2::parse_camera_lookup(&data), vec![0]);
+        let cameras = benilla_m2::parse_cameras(&data);
+        assert_eq!(cameras.len(), 1);
+        assert_eq!(cameras[0].camera_type, -1);
+        let pane = benilla_formats::parse_m2_pane_cameras(&data)[0].still;
+        assert_eq!(pane.position, [4.5, 0., 0.]);
+        assert_eq!(pane.target, [-0.5, 0., 1.]);
+        assert_eq!((pane.fov, pane.near_clip, pane.far_clip), (0.9, 0.25, 500.));
     }
 }
