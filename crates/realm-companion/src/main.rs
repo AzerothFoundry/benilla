@@ -322,10 +322,11 @@ fn main() -> AppExit {
         .unwrap_or(&settings.data_dir)
         .to_owned();
     let data = PathBuf::from(&resolved);
-    let mut gallery = if wlk::detect(std::path::Path::new(&settings.data_dir))
-        || gallery_requested
-        || local.is_some()
-    {
+    // A mounted cache can outlive the original drive.
+    let has_outfits = cache.mounted.is_some()
+        && benilla_formats::Chain::open(&data)
+            .is_ok_and(|chain| chain.contains(r"companion\outfits.json"));
+    let mut gallery = if has_outfits || gallery_requested || local.is_some() {
         wlk_gallery::Gallery::load(&data)
             .map_err(|e| eprintln!("WLK preview: {e:#}"))
             .ok()
