@@ -244,7 +244,7 @@ pub(super) fn show(
         ui,
         l.panel.center_top() + vec2(0., 16.5),
         Align2::CENTER_CENTER,
-        "月影大厅",
+        "月影大厅 · 经典旧世",
         18.,
         Color32::from_gray(166),
     );
@@ -317,15 +317,13 @@ pub(super) fn show(
     if !empty {
         glue::paint_rotation(ui, &art, &arrows)
     }
-    if state.gallery.is_some()
-        && art.button(
-            ui,
-            rect(canvas.left() + 145., canvas.bottom() - 60., 155., 35.),
-            "WLK 本地预览",
-            true,
-        )
-    {
-        action = Some(Action::Gallery)
+    if art.button(
+        ui,
+        rect(canvas.left() + 145., canvas.bottom() - 60., 155., 35.),
+        "选择服务器",
+        true,
+    ) {
+        action = Some(Action::Realms)
     }
     if art.button(ui, l.settings, "设置", true) {
         action = Some(Action::Preferences)
@@ -359,6 +357,79 @@ pub(super) fn show(
         action = Some(Action::Close)
     }
     action
+}
+
+pub(super) fn realms(
+    ui: &mut Ui,
+    state: &UiState,
+    skin: &Option<crate::skin::WowSkin>,
+    selector: Option<&mut benilla_app::companion_renderer::CompanionSelectorBackground>,
+    scene: Option<egui::TextureId>,
+) -> Option<Action> {
+    let Some(skin) = skin else {
+        return Some(Action::Preferences);
+    };
+    let canvas = ui.max_rect().expand(24.);
+    ui.set_clip_rect(canvas);
+    if let Some(sel) = selector {
+        sel.race = None;
+        crate::preview::roster_stage(ui, canvas, scene, sel, &serde_json::Value::Null, 0.);
+    }
+    let art = Art(skin);
+    let panel = Rect::from_center_size(canvas.center(), vec2(500., 280.));
+    ui.painter()
+        .rect_filled(panel.shrink(4.), 3., Color32::from_black_alpha(190));
+    skin.paint_selector(ui, panel);
+    let at = panel.min;
+    text(
+        ui,
+        at + vec2(250., 36.),
+        Align2::CENTER_CENTER,
+        "选择服务器",
+        24.,
+        GOLD,
+    );
+    let ready = state.gallery.is_some();
+    for (row, name, status, action) in [
+        (0., "经典旧世", "月影大厅 · 在线角色", Action::CancelRoles),
+        (
+            1.,
+            "巫妖王之怒",
+            if ready {
+                "本地预览 · 不存档"
+            } else {
+                "本地预览 · 需提取资源"
+            },
+            Action::Gallery,
+        ),
+    ] {
+        let y = at.y + 70. + row * 67.;
+        if art.button(ui, rect(at.x + 35., y, 193., 48.), name, true) {
+            return Some(action);
+        }
+        text(
+            ui,
+            pos2(at.x + 252., y + 22.),
+            Align2::LEFT_CENTER,
+            status,
+            16.,
+            Color32::WHITE,
+        );
+    }
+    if art.button(
+        ui,
+        rect(at.x + 178., at.y + 217., 144., 38.),
+        if state.active_url.is_empty() {
+            "退出"
+        } else {
+            "返回桌面"
+        },
+        true,
+    ) || ui.input(|i| i.key_pressed(egui::Key::Escape))
+    {
+        return Some(Action::Close);
+    }
+    None
 }
 
 #[cfg(test)]

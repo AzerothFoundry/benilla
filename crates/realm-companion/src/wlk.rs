@@ -194,6 +194,9 @@ impl Overlay {
         classic.read(path).map(Some)
     }
 
+    pub fn skipped_patch(&self) -> bool {
+        self.archives.skipped_patch
+    }
     pub fn finish(&self) -> Result<usize> {
         self.archives.check()?;
         Ok(self.skipped.load(Ordering::Relaxed))
