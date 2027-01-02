@@ -123,6 +123,20 @@ struct SettingsWindow;
 #[derive(Component)]
 struct SettingsCamera;
 
+// Clearing a derived cache must leave a route back to the extractor.
+fn needs_wrath_setup(requested: bool, wrath_source: bool, available: bool) -> bool {
+    (requested || wrath_source) && !available
+}
+
+#[test]
+fn clearing_wrath_cache_opens_setup_even_for_gallery_launchers() {
+    assert!(needs_wrath_setup(true, true, false));
+    assert!(needs_wrath_setup(true, false, false));
+    assert!(needs_wrath_setup(false, true, false));
+    assert!(!needs_wrath_setup(true, true, true));
+    assert!(!needs_wrath_setup(false, false, false));
+}
+
 fn main() -> AppExit {
     // The HWND DX12 swapchain is opaque; a desktop avatar needs DirectComposition.
     #[cfg(target_os = "windows")]
@@ -334,9 +348,15 @@ fn main() -> AppExit {
     } else {
         None
     };
-    if (gallery_requested || local.is_some()) && gallery.is_none() {
-        eprintln!("请先在设置中提取 WLK 资源并重启");
-        return AppExit::error();
+    let setup_wrath = needs_wrath_setup(
+        gallery_requested || local.is_some(),
+        wlk::detect(std::path::Path::new(&settings.data_dir)),
+        gallery.is_some(),
+    );
+    if setup_wrath {
+        local = None;
+        open = true;
+        setup_message = "WLK 缓存不可用，请在资源管理中重新提取并重启。".into();
     }
     let mut initial = presentation::preview(cached);
     if let Some((race, sex, job)) = local {
@@ -509,7 +529,7 @@ fn main() -> AppExit {
         restart_requested: Arc::clone(&restart_requested),
         resources_ready: render_enabled,
         draft: settings.clone(),
-        page: if local.is_some() {
+        page: if setup_wrath || local.is_some() {
             UiPage::Settings
         } else if gallery_requested {
             UiPage::Gallery
