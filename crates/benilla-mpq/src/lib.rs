@@ -1,6 +1,6 @@
 //! A read-only MPQ reader for the 1.12.1 `Data/` chain: format V1/V2, every file stored whole or
 //! `COMPRESS`-flagged and sectored, no encrypted or single-unit files, no PTCH patches. Anything
-//! else is a hard error.
+//! else is a hard error. The separate Wrath cache importer also accepts single-unit blocks.
 //!
 //! The patch archives carry delete markers (flag `0x02000000`, size 0): the path is deleted from
 //! the composite chain. [`Archive::contains`] reports one present and [`Archive::read_file`]
@@ -20,6 +20,7 @@ use std::sync::Arc;
 use benilla_bytes::{capped, ByteExt};
 
 mod crypto;
+mod wrath;
 use crypto::decrypt_block;
 #[doc(hidden)]
 pub use crypto::{encrypt_block, hash_string, hash_type};
@@ -55,6 +56,7 @@ struct HashEntry {
 #[derive(Clone, Copy)]
 struct BlockEntry {
     file_pos: u32,
+    packed_size: u32,
     file_size: u32,
     flags: u32,
 }
@@ -569,7 +571,7 @@ fn read_block_table(
             let o = i * 4;
             BlockEntry {
                 file_pos: words[o],
-                // words[o + 1] is compressed_size, unread: the offset table sizes the sectors.
+                packed_size: words[o + 1],
                 file_size: words[o + 2],
                 flags: words[o + 3],
             }
@@ -718,6 +720,58 @@ mod tests {
         }
         bytes.extend_from_slice(data);
         bytes
+    }
+
+    #[test]
+    fn wrath_single_unit_is_opt_in_and_exact() {
+        use flate2::{write::ZlibEncoder, Compression};
+        use std::io::Write;
+        let bytes = [9u8; 2048];
+        let mut encoder = ZlibEncoder::new(vec![2], Compression::fast());
+        encoder.write_all(&bytes).unwrap();
+        let packed = encoder.finish().unwrap();
+        for (payload, size, valid) in [
+            (&packed[..], 2048, true),
+            (&bytes[..], 2048, true),
+            (&packed[..], 2047, false),
+            (&packed[..], 2049, false),
+            (&packed[..4], 2048, false),
+            (&packed[..packed.len() - 1], 2048, false),
+            (&packed[..], u32::MAX, false),
+        ] {
+            let flags = FLAG_EXISTS | FLAG_SINGLE_UNIT | FLAG_COMPRESS;
+            let data = archive_with_one_block("a", flags, payload, size);
+            let (archive, path) = open_temp_kept("wrath", &data);
+            assert!(matches!(archive.read_file("a"), Err(Error::Unsupported(_))));
+            let read = archive.read_wrath_file("a");
+            if valid {
+                assert_eq!(read.unwrap(), bytes);
+            } else {
+                assert!(read.is_err());
+            }
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    #[test]
+    fn wrath_refuses_truncation_and_sector_escape() {
+        let data = [8u32, u32::MAX]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect::<Vec<_>>();
+        let mut blob = archive_with_one_block("a", FLAG_EXISTS | FLAG_COMPRESS, &data, 32);
+        let len = blob.len() as u32;
+        blob[4..8].copy_from_slice(&32u32.to_le_bytes());
+        blob[8..12].copy_from_slice(&len.to_le_bytes());
+        let (archive, path) = open_temp_kept("wrath_bounds", &blob);
+        assert!(matches!(
+            archive.read_wrath_file("a"),
+            Err(Error::Corrupt(_))
+        ));
+        assert!(Archive::open_wrath(&path).is_ok());
+        std::fs::write(&path, &blob[..blob.len() - 1]).unwrap();
+        assert!(Archive::open_wrath(&path).is_err());
+        let _ = std::fs::remove_file(path);
     }
 
     /// The control for the delete-marker test: the same builder's plain entry reads back.

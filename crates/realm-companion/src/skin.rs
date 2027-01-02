@@ -16,6 +16,7 @@ pub struct WowSkin {
     role_highlight: TextureHandle,
     selector_background: TextureHandle,
     selector_border: TextureHandle,
+    pub wrath: bool,
     pub create: std::collections::HashMap<String, TextureHandle>,
     pub selector_logo: Option<TextureHandle>,
     check_up: TextureHandle,
@@ -96,6 +97,7 @@ impl WowSkin {
         }
         Ok(Self {
             loading_bar,
+            wrath: chain.contains(r"companion\wrath\UI-CharacterCreate-Races.blp"),
             create: [
                 (
                     "CharacterCreate",
@@ -116,6 +118,8 @@ impl WowSkin {
                 (
                     "Common",
                     &[
+                        "Glue-Panel-Button-Up-Blue",
+                        "Glue-Panel-Button-Down-Blue",
                         "Glue-Panel-Button-Up",
                         "Glue-Panel-Button-Down",
                         "Glue-Panel-Button-Disabled",
@@ -130,13 +134,16 @@ impl WowSkin {
             .into_iter()
             .flat_map(|(group, entries)| {
                 entries.iter().filter_map(move |name| {
-                    texture(&format!(r"Interface\Glues\{group}\{name}"))
+                    texture(&format!(r"companion\wrath\{name}"))
+                        .or_else(|_| texture(&format!(r"Interface\Glues\{group}\{name}")))
                         .ok()
                         .map(|t| (name.to_string(), t))
                 })
             })
             .collect(),
-            selector_logo: texture("Interface\\Glues\\Common\\Glues-WoW-Logo").ok(),
+            selector_logo: texture(r"companion\wrath\Glues-WoW-WotLKLogo")
+                .or_else(|_| texture(r"Interface\Glues\Common\Glues-WoW-Logo"))
+                .ok(),
             background: texture("Interface\\DialogFrame\\UI-DialogBox-Background")?,
             border: texture("Interface\\DialogFrame\\UI-DialogBox-Border")?,
             up: texture("Interface\\Buttons\\UI-Panel-Button-Up")?,

@@ -73,6 +73,23 @@ fn selected(path: &str) -> bool {
         _ => false,
     }
 }
+// Skin and animation data are embedded during conversion. Keep the classic
+// spell and UI formats and only replace the model families used by the avatar.
+pub fn wrath_asset(path: &str) -> bool {
+    (matches!(
+        path.split('\\').next(),
+        Some("character" | "item" | "creature")
+    ) || [
+        r"interface\glues\models\ui_bloodelf\",
+        r"interface\glues\models\ui_draenei\",
+        r"interface\glues\models\ui_deathknight\",
+    ]
+    .iter()
+    .any(|prefix| path.starts_with(prefix)))
+        && (path.ends_with(".m2") || path.ends_with(".blp"))
+        && valid(path)
+}
+
 fn normalize(path: &str) -> String {
     path.trim().replace('/', "\\").to_ascii_lowercase()
 }
@@ -108,7 +125,7 @@ fn string(d: &[u8]) -> Option<&str> {
 }
 // The vanilla MD20 texture table and particle geometry/recursion filenames.
 // Header offsets match benilla-m2 and benilla-formats::particles.
-fn links(d: &[u8]) -> Vec<String> {
+pub fn links(d: &[u8]) -> Vec<String> {
     let mut refs = Vec::new();
     if !d.starts_with(b"MD20") || !matches!(word(d, 4), Some(256..=263)) {
         return refs;

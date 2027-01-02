@@ -4,10 +4,12 @@ use super::*;
 #[derive(Resource, Default)]
 pub struct CompanionSelectorBackground {
     pub visible: bool,
+    pub wrath: bool,
     pub race: Option<u8>,
     pub image: Option<Handle<Image>>,
     pub ready: bool,
     look: Option<GlueLook>,
+    death_knight: bool,
     yaw: f32,
     zoom: f32,
 }
@@ -47,12 +49,14 @@ impl CompanionSelectorBackground {
                 },
             ))
         };
-        if look != self.look {
+        let death_knight = byte("class_id") == 6 && a["_wrath_gallery"] == true;
+        if look != self.look || self.death_knight != death_knight {
             self.ready = false;
         }
         if look.is_some() {
             self.race = Some(race);
         }
+        self.death_knight = death_knight;
         self.look = look;
         self.yaw = yaw;
         self.zoom = zoom.clamp(0., 1.);
@@ -70,9 +74,11 @@ struct StageInputs {
 pub fn scene_token(race: u8) -> Option<&'static str> {
     Some(match race {
         1 => "Human",
+        11 => "Draenei",
         2 | 8 => "Orc",
         3 | 7 => "Dwarf",
         4 => "NightElf",
+        10 => "BloodElf",
         5 => "Scourge",
         6 => "Tauren",
         _ => return None,
@@ -136,9 +142,13 @@ fn enter_stage(
     mut preview: ResMut<GluePreview>,
     mut bake: ResMut<GluePreviewBake>,
 ) {
-    let token = state
-        .visible
-        .then(|| state.race.and_then(scene_token).unwrap_or("MainMenu"));
+    let token = state.visible.then(|| {
+        if state.death_knight && state.look.is_some() {
+            "DeathKnight"
+        } else {
+            state.race.and_then(scene_token).unwrap_or("MainMenu")
+        }
+    });
     let path = token.map(|t| format!("Interface\\Glues\\Models\\UI_{t}\\UI_{t}.mdx"));
     saved.preview.scene = path.as_deref().map(GlueSceneFile::new);
     saved.preview.camera = path.map(|file| benilla_ui::widget::InstalledCamera { file, index: 0 });
@@ -164,7 +174,9 @@ fn frame_face(
     roots: Query<&Transform, Without<BoothCam>>,
     mut cameras: Query<(&BoothCam, &mut Transform, &mut Projection)>,
 ) {
-    if state.zoom <= 0. || preview.look.is_none() || preview.look != bake.look {
+    // Leave room for the name field on the Wrath stages.
+    let fit_body = state.wrath;
+    if (!fit_body && state.zoom <= 0.) || preview.look.is_none() || preview.look != bake.look {
         return;
     }
     let Some(anchors) = creatures.and_then(|c| c.display_anchors(bake.display_id)) else {
@@ -185,6 +197,16 @@ fn frame_face(
         let distance = camera.translation.distance(target);
         if distance < 0.1 {
             continue;
+        }
+        if fit_body {
+            // Wrath stages seat different rigs on the same attachment. Keep the
+            // feet above the name field and the head inside the top margin.
+            let feet = root.translation;
+            let body_height = ((target.y - feet.y) * 1.16).clamp(1.55, 3.8);
+            let center = feet + Vec3::Y * (body_height * 0.43);
+            let range = camera.translation.distance(center).max(0.1);
+            camera.rotation = camera.looking_at(center, Vec3::Y).rotation;
+            lens.fov = 2. * (body_height / (1.42 * range)).atan();
         }
         let close = camera.looking_at(target, Vec3::Y);
         let height = (head.y * 0.55).clamp(0.6, 1.4);
@@ -264,6 +286,8 @@ mod tests {
         assert_eq!(scene_token(8), Some("Orc"));
         assert_eq!(scene_token(7), Some("Dwarf"));
         assert_eq!(scene_token(5), Some("Scourge"));
+        assert_eq!(scene_token(10), Some("BloodElf"));
+        assert_eq!(scene_token(11), Some("Draenei"));
         assert_eq!(scene_token(0), None);
     }
 }

@@ -22,6 +22,12 @@ mod render_output;
 mod skin;
 mod speech;
 mod ui;
+mod wlk;
+mod wlk_archive;
+mod wlk_dbc;
+mod wlk_gallery;
+mod wlk_model;
+mod wlk_options;
 use interaction::{dance_allowed, Interaction};
 mod settings;
 use poller::Poller;
@@ -46,6 +52,7 @@ use std::{
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum UiPage {
+    Gallery,
     Create,
     Selector,
     Management,
@@ -61,6 +68,7 @@ enum SelectorNavigation {
 impl UiPage {
     fn title(self) -> &'static str {
         match self {
+            Self::Gallery => "WLK 本地预览",
             Self::Selector => "选择角色",
             Self::Create => "创建角色",
             Self::Management => "管理角色",
@@ -70,7 +78,7 @@ impl UiPage {
 }
 fn panel_geometry(page: UiPage, available: Option<Vec2>) -> (Vec2, f32) {
     let base = match page {
-        UiPage::Selector | UiPage::Create => Vec2::new(1365., 768.),
+        UiPage::Selector | UiPage::Gallery | UiPage::Create => Vec2::new(1365., 768.),
         UiPage::Management => Vec2::new(760., 568.),
         UiPage::Settings => Vec2::new(760., 680.),
     };
@@ -85,6 +93,7 @@ fn panel_geometry(page: UiPage, available: Option<Vec2>) -> (Vec2, f32) {
 }
 #[derive(Resource, Default)]
 struct UiState {
+    gallery: Option<wlk_gallery::Gallery>,
     hall: guest::Hall,
     confirm_removal: bool,
     cache: cache::CacheUi,
@@ -113,6 +122,20 @@ struct UiState {
 struct SettingsWindow;
 #[derive(Component)]
 struct SettingsCamera;
+
+// Clearing a derived cache must leave a route back to the extractor.
+fn needs_wrath_setup(requested: bool, wrath_source: bool, available: bool) -> bool {
+    (requested || wrath_source) && !available
+}
+
+#[test]
+fn clearing_wrath_cache_opens_setup_even_for_gallery_launchers() {
+    assert!(needs_wrath_setup(true, true, false));
+    assert!(needs_wrath_setup(true, false, false));
+    assert!(needs_wrath_setup(false, true, false));
+    assert!(!needs_wrath_setup(true, true, true));
+    assert!(!needs_wrath_setup(false, false, false));
+}
 
 fn main() -> AppExit {
     // The HWND DX12 swapchain is opaque; a desktop avatar needs DirectComposition.
@@ -156,15 +179,42 @@ fn main() -> AppExit {
     let mut create_role = false;
     let mut select_role = false;
     let mut settings_requested = false;
+    let mut gallery_requested = false;
+    let mut local = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--cache-build" | "--cache-status" | "--cache-clear" => cache_action = Some(arg),
+            "--wlk-gallery" => gallery_requested = true,
+            "--wlk-preview" => {
+                let input = args.next().unwrap_or_default();
+                let Ok(ids) = input
+                    .split(',')
+                    .map(str::parse::<u8>)
+                    .collect::<Result<Vec<_>, _>>()
+                else {
+                    return AppExit::error();
+                };
+                let [race, sex, job] = ids[..] else {
+                    eprintln!("Expected race,sex,class");
+                    return AppExit::error();
+                };
+                local = Some((race, sex, job));
+            }
             "--check-data" => {
                 let Some(directory) = args.next() else {
                     eprintln!("--check-data requires a WoW Data directory");
                     return AppExit::error();
                 };
+                let source = std::path::Path::new(&directory);
+                if wlk::detect(source) {
+                    if let Err(e) = wlk::check(source) {
+                        eprintln!("{e:#}");
+                        return AppExit::error();
+                    }
+                    println!("WLK 3.3 角色资源检查通过");
+                    return AppExit::Success;
+                }
                 let ctx = egui::Context::default();
                 match skin::WowSkin::load(std::path::Path::new(&directory), &ctx) {
                     Ok(_) => println!("Game UI resources loaded successfully: {directory}"),
@@ -231,7 +281,7 @@ fn main() -> AppExit {
             }
             "--help" => {
                 println!(
-                    "realm-companion [--settings | --manage-roles | --select-role | --create-role] [--url FULL_STATUS_URL] [--data WOW_DATA_DIRECTORY] [--check-data DIRECTORY] [--cache-build | --cache-status | --cache-clear]\nRight click / F2: settings; left drag: move. Settings persist in {}",
+                    "realm-companion [--settings | --manage-roles | --select-role | --create-role | --wlk-gallery | --wlk-preview RACE,SEX,CLASS] [--url FULL_STATUS_URL] [--data WOW_DATA_DIRECTORY] [--check-data DIRECTORY] [--cache-build | --cache-status | --cache-clear]\nRight click / F2: settings; left drag: move. Settings persist in {}",
                     path.display()
                 );
                 return AppExit::Success;
@@ -261,7 +311,9 @@ fn main() -> AppExit {
         settings.selected_connection_id = None;
         settings.status_url.clear();
     }
-    let chooser = manage_roles
+    let chooser = gallery_requested
+        || local.is_some()
+        || manage_roles
         || create_role
         || select_role
         || (!settings_requested && !explicit_url && settings.active_connection().is_none());
@@ -285,6 +337,41 @@ fn main() -> AppExit {
         .unwrap_or(&settings.data_dir)
         .to_owned();
     let data = PathBuf::from(&resolved);
+    // A mounted cache can outlive the original drive.
+    let has_outfits = cache.mounted.is_some()
+        && benilla_formats::Chain::open(&data)
+            .is_ok_and(|chain| chain.contains(r"companion\outfits.json"));
+    let mut gallery = if has_outfits || gallery_requested || local.is_some() {
+        wlk_gallery::Gallery::load(&data)
+            .map_err(|e| eprintln!("WLK preview: {e:#}"))
+            .ok()
+    } else {
+        None
+    };
+    let setup_wrath = needs_wrath_setup(
+        gallery_requested || local.is_some(),
+        wlk::detect(std::path::Path::new(&settings.data_dir)),
+        gallery.is_some(),
+    );
+    if setup_wrath {
+        local = None;
+        open = true;
+        setup_message = "WLK 缓存不可用，请在资源管理中重新提取并重启。".into();
+    }
+    let mut initial = presentation::preview(cached);
+    if let Some((race, sex, job)) = local {
+        let g = gallery.as_mut().unwrap();
+        if let Err(e) = g.select(race, sex, job) {
+            eprintln!("{e:#}");
+            return AppExit::error();
+        }
+        if gallery_requested {
+            local = None;
+        } else {
+            initial = g.frame();
+            open = false;
+        }
+    }
     let mut app = App::new();
     app.init_resource::<benilla_app::companion_renderer::CompanionLocalGesture>();
     app.insert_resource(ClearColor(Color::NONE));
@@ -397,7 +484,7 @@ fn main() -> AppExit {
         .init_resource::<CompanionDisplayAspect>()
         .init_resource::<benilla_app::companion_renderer::CompanionVisualState>()
         .init_resource::<benilla_app::companion_renderer::CompanionHitMask>();
-    app.insert_resource(CompanionFrame(presentation::preview(cached)));
+    app.insert_resource(CompanionFrame(initial));
     app.insert_resource(bevy_egui::EguiGlobalSettings {
         auto_create_primary_context: false,
         ..default()
@@ -423,8 +510,10 @@ fn main() -> AppExit {
     );
     let mut resolver = names::NameResolver::default();
     resolver.set_data_dir(&resolved);
-    for c in &settings.connections {
-        resolver.request(&c.id, &c.status_url);
+    if local.is_none() && !gallery_requested {
+        for c in &settings.connections {
+            resolver.request(&c.id, &c.status_url);
+        }
     }
     app.insert_resource(resolver);
     let restart_requested = Arc::new(AtomicBool::new(false));
@@ -433,13 +522,18 @@ fn main() -> AppExit {
         hall.open(&path);
     }
     app.insert_resource(UiState {
+        gallery,
         hall,
         confirm_removal: false,
         cache,
         restart_requested: Arc::clone(&restart_requested),
         resources_ready: render_enabled,
         draft: settings.clone(),
-        page: if manage_roles {
+        page: if setup_wrath || local.is_some() {
+            UiPage::Settings
+        } else if gallery_requested {
+            UiPage::Gallery
+        } else if manage_roles {
             UiPage::Management
         } else if !render_enabled {
             UiPage::Settings
@@ -452,7 +546,11 @@ fn main() -> AppExit {
         },
         pending_select: false,
         active_connection_id,
-        active_url,
+        active_url: if local.is_some() {
+            "local://wlk".into()
+        } else {
+            active_url
+        },
         cached_names,
         last_saved_position: settings.position,
         position_dirty: false,
@@ -461,7 +559,12 @@ fn main() -> AppExit {
         path,
         open,
         message: setup_message,
-        connection: "正在连接…".into(),
+        connection: if local.is_some() {
+            "WLK 本地展示"
+        } else {
+            "正在连接…"
+        }
+        .into(),
         base_size,
         monitor_ready: false,
         active_data_dir: if render_enabled {
@@ -839,7 +942,10 @@ fn settings_window_controls(
     }
     for event in close.read() {
         if event.window == id {
-            if matches!(ui.page, UiPage::Management | UiPage::Create) {
+            if matches!(
+                ui.page,
+                UiPage::Management | UiPage::Gallery | UiPage::Create
+            ) {
                 if ui.hall.creating() {
                     continue;
                 }
@@ -1061,6 +1167,17 @@ impl UiState {
         self.draft.selected_connection_id = self.settings.selected_connection_id.clone();
         self.draft.status_url = self.settings.status_url.clone();
         self.draft.position = self.settings.position;
+        if self.draft.data_dir != self.settings.data_dir
+            && wlk::detect(std::path::Path::new(&self.draft.data_dir))
+            && !wlk::detect(std::path::Path::new(&self.settings.data_dir))
+            && self.gallery.is_none()
+        {
+            self.draft.previous_classic_data = Some(self.settings.data_dir.clone());
+        } else if self.draft.data_dir != self.settings.data_dir
+            && !wlk::detect(std::path::Path::new(&self.draft.data_dir))
+        {
+            self.draft.previous_classic_data = None;
+        }
         let changed_resource = self.draft.data_dir != self.active_data_dir;
         self.settings = self.draft.save_merged(&self.settings, &self.path)?;
         self.draft = self.settings.clone();
