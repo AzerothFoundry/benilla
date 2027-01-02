@@ -31,7 +31,7 @@ On macOS use the menu-bar icon: the class icon → **设置…** or **选择角�
 
 In **设置 → 资源管理**, choose the Wrath Data directory, click **保存并提取**, and restart. Open **选择角色 → WLK 本地预览** to try Blood Elves, Draenei and Death Knights on the desktop. The local selection lasts for the session. It creates no hall character and leaves the saved connection intact. To return, select a connected character. To change resource editions, restore the Classic Data path and restart after saving.
 
-The importer requires a Classic base for UI, audio and legacy visuals. The standalone app includes the local base. For a source build set `REALM_COMPANION_CLASSIC_DATA` to a Classic Data folder. Wrath has a separate `settings.resources-wlk-v1` cache. Use only your own local files. The importer reads the standard archives and locale patches through patch-3, skipping later and lettered custom patches. Wrath particle emitters are omitted. The preview uses existing stage backgrounds.
+The importer requires a Classic base for UI, audio and legacy visuals. The standalone app includes the local base. For a source build set `REALM_COMPANION_CLASSIC_DATA` to a Classic Data folder. Wrath has a separate `settings.resources-wlk-v1` cache. Use only your own local files. The importer reads the standard archives and locale patches through patch-3, skipping later and lettered custom patches. Wrath particle emitters are omitted. The local editor uses the Wrath icon layout, race stages and Death Knight backdrop from the local installation. The hall editor continues to use the combinations returned by the server.
 
 ```sh
 realm-companion --check-data "$WRATH_DATA"

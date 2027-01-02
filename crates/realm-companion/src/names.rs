@@ -435,6 +435,11 @@ pub(crate) fn updates(
     mut ui: ResMut<UiState>,
     mut refresh: Local<Option<Instant>>,
 ) {
+    if ui.page == crate::UiPage::Gallery
+        || (ui.active_url == "local://wlk" && ui.page == crate::UiPage::Settings)
+    {
+        return;
+    }
     if ui.open && refresh.is_none_or(|at| at.elapsed() > Duration::from_secs(30)) {
         for c in ui.draft.connections.clone() {
             resolver.request(&c.id, &c.status_url);
