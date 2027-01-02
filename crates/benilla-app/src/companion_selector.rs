@@ -4,6 +4,7 @@ use super::*;
 #[derive(Resource, Default)]
 pub struct CompanionSelectorBackground {
     pub visible: bool,
+    pub wrath: bool,
     pub race: Option<u8>,
     pub image: Option<Handle<Image>>,
     pub ready: bool,
@@ -174,8 +175,8 @@ fn frame_face(
     mut cameras: Query<(&BoothCam, &mut Transform, &mut Projection)>,
 ) {
     // Leave room for the name field on the Wrath stages.
-    let borrowed = state.death_knight || matches!(state.race, Some(10 | 11));
-    if (!borrowed && state.zoom <= 0.) || preview.look.is_none() || preview.look != bake.look {
+    let fit_body = state.wrath;
+    if (!fit_body && state.zoom <= 0.) || preview.look.is_none() || preview.look != bake.look {
         return;
     }
     let Some(anchors) = creatures.and_then(|c| c.display_anchors(bake.display_id)) else {
@@ -197,10 +198,15 @@ fn frame_face(
         if distance < 0.1 {
             continue;
         }
-        if borrowed {
-            let half_height = distance * (lens.fov * 0.5).tan();
-            camera.translation -= Vec3::Y * (0.23 * half_height * (1. - state.zoom));
-            lens.fov = 2. * (1.23 * half_height / distance).atan();
+        if fit_body {
+            // Wrath stages seat different rigs on the same attachment. Keep the
+            // feet above the name field and the head inside the top margin.
+            let feet = root.translation;
+            let body_height = ((target.y - feet.y) * 1.16).clamp(1.55, 3.8);
+            let center = feet + Vec3::Y * (body_height * 0.43);
+            let range = camera.translation.distance(center).max(0.1);
+            camera.rotation = camera.looking_at(center, Vec3::Y).rotation;
+            lens.fov = 2. * (body_height / (1.42 * range)).atan();
         }
         let close = camera.looking_at(target, Vec3::Y);
         let height = (head.y * 0.55).clamp(0.6, 1.4);

@@ -120,6 +120,7 @@ pub fn settings_ui(
     mut selector: Option<ResMut<benilla_app::companion_renderer::CompanionSelectorBackground>>,
 ) -> Result {
     if let Some(selector) = selector.as_deref_mut() {
+        selector.wrath = skin.value.as_ref().is_some_and(|s| s.wrath);
         selector.visible = state.open
             && matches!(
                 state.page,

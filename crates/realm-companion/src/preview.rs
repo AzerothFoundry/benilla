@@ -129,10 +129,13 @@ fn stage(
     }
     selector.visible = true;
     // The local editor supplies its own Wrath starting gear.
+    // Blood Elf and Death Knight stages face the opposite side of the seat.
+    let reverse = appearance["_wrath_gallery"] == true
+        && (appearance["race"] == 10 || appearance["class_id"] == 6);
     selector.set_avatar(
         appearance,
         creating && appearance["_wrath_gallery"] != true,
-        orbit.yaw,
+        orbit.yaw + if reverse { std::f32::consts::PI } else { 0. },
         orbit.zoom,
     );
     let painter = ui.painter_at(rect);
