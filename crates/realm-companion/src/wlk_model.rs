@@ -70,7 +70,7 @@ fn skin(out: &mut Output, skin: &[u8]) -> Result<()> {
     }
     let parts = array(skin, 28, 48)?;
     let dest = out.reserve(view + 24, parts.len() / 48, 32)?;
-    for (i, part) in parts.chunks_exact(48).enumerate() {
+    for (i, part) in parts.as_chunks::<48>().0.iter().enumerate() {
         // A paged triangle range cannot fit the 16-bit vanilla section.
         ensure!(
             u16_at(part, 2) == 0,
@@ -80,7 +80,7 @@ fn skin(out: &mut Output, skin: &[u8]) -> Result<()> {
     }
     let batches = array(skin, 36, 24)?;
     let dest = out.reserve(view + 32, batches.len() / 24, 24)?;
-    for (i, batch) in batches.chunks_exact(24).enumerate() {
+    for (i, batch) in batches.as_chunks::<24>().0.iter().enumerate() {
         let pos = dest + i * 24;
         out.0[pos] = batch[0];
         out.copy(pos + 2, &(batch[1] as i8 as i16).to_le_bytes());
@@ -111,10 +111,10 @@ fn sequences(
     let mut clips = Vec::with_capacity(n);
     let mut start = 0usize;
     let mut external_size = 0usize;
-    for (i, row) in records.chunks_exact(64).enumerate() {
+    for (i, row) in records.as_chunks::<64>().0.iter().enumerate() {
         // Alias records reference another file slot, sometimes through a chain.
         let mut slot = i;
-        let mut source = row;
+        let mut source: &[u8] = row;
         for _ in 0..n {
             if word(source, 12) & 0x40 == 0 {
                 break;
@@ -208,7 +208,7 @@ impl Value {
     fn append(self, out: &mut Vec<u8>, raw: &[u8]) {
         if matches!(self, Self::Rotation) {
             // M2CompQuat has the sign half-ranges biased away from zero.
-            for pair in raw.chunks_exact(2) {
+            for pair in raw.as_chunks::<2>().0 {
                 let i = i16::from_le_bytes([pair[0], pair[1]]) as i32;
                 let x = if i < 0 { i + 32768 } else { i - 32767 };
                 out.extend_from_slice(&(x as f32 / 32767.).to_le_bytes());
@@ -230,7 +230,7 @@ impl Model<'_> {
         out.copy(dest, &track[..4]);
         let time_refs = payload(self.data, &track[4..], 8)?;
         ensure!(time_refs.len() <= 2048 * 8, "excessive M2 track slots");
-        if time_refs.chunks_exact(8).all(|p| word(p, 0) == 0) {
+        if time_refs.as_chunks::<8>().0.iter().all(|p| word(p, 0) == 0) {
             return Ok(());
         }
         let refs = if event {
@@ -370,7 +370,7 @@ pub fn convert(
     }
     let textures = array(data, 0x50, 16)?;
     let base = out.reserve(0x5c, textures.len() / 16, 16)?;
-    for (i, row) in textures.chunks_exact(16).enumerate() {
+    for (i, row) in textures.as_chunks::<16>().0.iter().enumerate() {
         out.copy(base + 16 * i, &row[..8]);
         out.store(base + 16 * i + 8, payload(data, &row[8..], 1)?, 1)?;
     }
