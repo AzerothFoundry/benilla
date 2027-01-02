@@ -52,6 +52,7 @@ use std::{
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum UiPage {
+    Realms,
     Gallery,
     Create,
     Selector,
@@ -68,6 +69,7 @@ enum SelectorNavigation {
 impl UiPage {
     fn title(self) -> &'static str {
         match self {
+            Self::Realms => "选择服务器",
             Self::Gallery => "WLK 本地预览",
             Self::Selector => "选择角色",
             Self::Create => "创建角色",
@@ -78,7 +80,9 @@ impl UiPage {
 }
 fn panel_geometry(page: UiPage, available: Option<Vec2>) -> (Vec2, f32) {
     let base = match page {
-        UiPage::Selector | UiPage::Gallery | UiPage::Create => Vec2::new(1365., 768.),
+        UiPage::Realms | UiPage::Selector | UiPage::Gallery | UiPage::Create => {
+            Vec2::new(1365., 768.)
+        }
         UiPage::Management => Vec2::new(760., 568.),
         UiPage::Settings => Vec2::new(760., 680.),
     };
@@ -178,6 +182,7 @@ fn main() -> AppExit {
     let mut manage_roles = false;
     let mut create_role = false;
     let mut select_role = false;
+    let mut realms = false;
     let mut settings_requested = false;
     let mut gallery_requested = false;
     let mut local = None;
@@ -248,6 +253,7 @@ fn main() -> AppExit {
                 settings_requested = true;
             }
             "--create-role" => create_role = true,
+            "--select-realm" => realms = true,
             "--select-role" => select_role = true,
             "--manage-roles" => {
                 open = true;
@@ -281,7 +287,7 @@ fn main() -> AppExit {
             }
             "--help" => {
                 println!(
-                    "realm-companion [--settings | --manage-roles | --select-role | --create-role | --wlk-gallery | --wlk-preview RACE,SEX,CLASS] [--url FULL_STATUS_URL] [--data WOW_DATA_DIRECTORY] [--check-data DIRECTORY] [--cache-build | --cache-status | --cache-clear]\nRight click / F2: settings; left drag: move. Settings persist in {}",
+                    "realm-companion [--settings | --manage-roles | --select-role | --select-realm | --create-role | --wlk-gallery | --wlk-preview RACE,SEX,CLASS] [--url FULL_STATUS_URL] [--data WOW_DATA_DIRECTORY] [--check-data DIRECTORY] [--cache-build | --cache-status | --cache-clear]\nRight click / F2: settings; left drag: move. Settings persist in {}",
                     path.display()
                 );
                 return AppExit::Success;
@@ -311,7 +317,8 @@ fn main() -> AppExit {
         settings.selected_connection_id = None;
         settings.status_url.clear();
     }
-    let chooser = gallery_requested
+    let chooser = realms
+        || gallery_requested
         || local.is_some()
         || manage_roles
         || create_role
@@ -531,6 +538,8 @@ fn main() -> AppExit {
         draft: settings.clone(),
         page: if setup_wrath || local.is_some() {
             UiPage::Settings
+        } else if realms && render_enabled {
+            UiPage::Realms
         } else if gallery_requested {
             UiPage::Gallery
         } else if manage_roles {
@@ -952,7 +961,7 @@ fn settings_window_controls(
                 ui.open_settings(true);
                 continue;
             }
-            if ui.page == UiPage::Selector && ui.active_url.is_empty() {
+            if matches!(ui.page, UiPage::Selector | UiPage::Realms) && ui.active_url.is_empty() {
                 exit.write(AppExit::Success);
             }
             ui.page = UiPage::Settings;

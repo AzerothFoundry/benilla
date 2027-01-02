@@ -13,6 +13,7 @@ use std::{
 pub struct Archives {
     // Highest priority first. A deletion or failed read shadows every lower copy.
     mounts: Vec<Archive>,
+    pub skipped_patch: bool,
     failure: OnceLock<String>,
 }
 
@@ -58,6 +59,26 @@ fn normalized(name: &str) -> Option<String> {
         return None;
     }
     Some(name.replace('/', "\\").to_ascii_lowercase())
+}
+
+fn newer_patch(path: &Path) -> Result<bool> {
+    use std::io::Read;
+    let mut header = [0u8; 14];
+    fs::File::open(path)?.read_exact(&mut header)?;
+    Ok(header.starts_with(b"MPQ\x1a") && u16::from_le_bytes([header[12], header[13]]) > 1)
+}
+
+#[test]
+fn optional_patch_detection_checks_the_format_not_the_filename() {
+    let path = std::env::temp_dir().join(format!("companion-patch-{}.tmp", std::process::id()));
+    let mut header = [0u8; 14];
+    header[..4].copy_from_slice(b"MPQ\x1a");
+    for version in [0, 1, 2, 3] {
+        header[12] = version;
+        fs::write(&path, header).unwrap();
+        assert_eq!(newer_patch(&path).unwrap(), version > 1);
+    }
+    fs::remove_file(path).unwrap();
 }
 
 impl Archives {
@@ -110,7 +131,29 @@ impl Archives {
                 prefix == "locale",
             )?;
         }
+        // A newer custom patch can reuse the optional 3.3 archive name.
+        // Treat the base and locale of that patch as a pair. All earlier
+        // archives and any malformed supported archive still fail closed.
+        let mut skipped_patch = false;
         for suffix in ["", "-2", "-3"] {
+            if suffix == "-3" {
+                for path in [
+                    data.get("patch-3.mpq"),
+                    local.get(&format!("patch-{lang}-3.mpq")),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    if newer_patch(path)? {
+                        eprintln!("跳过非 WLK 格式的 patch-3 补丁组：{}", path.display());
+                        skipped_patch = true;
+                        break;
+                    }
+                }
+                if skipped_patch {
+                    continue;
+                }
+            }
             mount(&mut mounts, &data, &format!("patch{suffix}.mpq"), false)?;
             mount(
                 &mut mounts,
@@ -121,6 +164,7 @@ impl Archives {
         }
         mounts.reverse();
         let chain = Self {
+            skipped_patch,
             mounts,
             failure: OnceLock::new(),
         };

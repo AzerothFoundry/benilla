@@ -88,6 +88,7 @@ fn section(ui: &mut egui::Ui, label: &str) {
 #[path = "roster.rs"]
 mod roster;
 enum Action {
+    Realms,
     Gallery,
     ShowLocal,
     Create,
@@ -124,7 +125,7 @@ pub fn settings_ui(
         selector.visible = state.open
             && matches!(
                 state.page,
-                UiPage::Selector | UiPage::Gallery | UiPage::Create
+                UiPage::Realms | UiPage::Selector | UiPage::Gallery | UiPage::Create
             );
     }
     if !state.open {
@@ -169,9 +170,11 @@ pub fn settings_ui(
             if matches!(state.page, UiPage::Settings | UiPage::Management) {
                 if let Some(s)=&skin.value{s.paint_frame(ui,ui.max_rect().expand(24.));}
             }
-            if state.page==UiPage::Gallery{
+            if state.page==UiPage::Realms{
+                action=roster::realms(ui,state,&skin.value,selector.as_deref_mut(),scene);
+            }else if state.page==UiPage::Gallery{
                 if let Some(show)=state.gallery.as_mut().and_then(|g|g.show(ui,&skin.value,selector.as_deref_mut(),scene)){
-                    action=Some(if show {Action::ShowLocal}else{Action::CancelRoles});
+                    action=Some(if show {Action::ShowLocal}else{Action::Realms});
                 }
             }else if state.page==UiPage::Create{
                 if crate::creator::show(ui,&mut state.hall,&state.path,&skin.value,selector.as_deref_mut(),scene){action=Some(Action::CancelRoles)}
@@ -440,6 +443,14 @@ pub fn settings_ui(
             {
                 state.message = e;
             }
+        }
+        Some(Action::Realms) => {
+            state.page = UiPage::Realms;
+            state.message.clear();
+        }
+        Some(Action::Gallery) if state.gallery.is_none() => {
+            state.open_settings(false);
+            state.message = "请选择巫妖王之怒 Data 目录，提取资源并重启。".into();
         }
         Some(Action::Gallery) => {
             state.message.clear();

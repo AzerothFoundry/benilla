@@ -26,6 +26,8 @@ struct Record {
     count: usize,
     #[serde(default)]
     skipped: usize,
+    #[serde(default)]
+    skipped_patch: bool,
     bytes: u64,
     hashes: BTreeMap<String, String>,
 }
@@ -335,6 +337,9 @@ fn build(root: &Path, source: &Path, progress: &Progress) -> Result<Record> {
         generation: name,
         count: checks.len(),
         skipped,
+        skipped_patch: overlay
+            .as_ref()
+            .is_some_and(crate::wlk::Overlay::skipped_patch),
         bytes,
         hashes,
     };
@@ -364,7 +369,10 @@ fn clear(root: &Path, source: &Path, progress: &Progress) -> Result<()> {
     Ok(())
 }
 
-fn optional_note(skipped: usize) -> String {
+fn optional_note(skipped: usize, patch: bool) -> String {
+    if patch {
+        return format!(" · 跳过新版 patch-3 补丁组 · {skipped} 个可选模型回退或跳过");
+    }
     if skipped == 0 {
         String::new()
     } else {
@@ -448,9 +456,9 @@ impl CacheUi {
                 bail!("原目录已更换，请重新生成缓存")
             }
             let (data, lease) = inspect(&state.root, &r)?;
-            Ok((data, lease, r.bytes, r.skipped))
+            Ok((data, lease, r.bytes, r.skipped, r.skipped_patch))
         }) {
-            Ok((data, lease, bytes, skipped)) => {
+            Ok((data, lease, bytes, skipped, skipped_patch)) => {
                 state.mounted = Some(data);
                 state.lease = Some(lease);
                 let kind = if state.root == root(config) {
@@ -461,7 +469,7 @@ impl CacheUi {
                 state.status = format!(
                     "正在使用{kind}精简缓存 · {:.1} MiB{}",
                     bytes as f64 / 1048576.,
-                    optional_note(skipped)
+                    optional_note(skipped, skipped_patch)
                 );
             }
             Err(err) => {
@@ -498,7 +506,7 @@ impl CacheUi {
                             "缓存已验证 · {} 项 · {:.1} MiB{}，重启后使用",
                             r.count,
                             r.bytes as f64 / 1048576.,
-                            optional_note(r.skipped)
+                            optional_note(r.skipped, r.skipped_patch)
                         )
                     }
                 }
@@ -682,6 +690,7 @@ mod tests {
             generation: "gen-00000000000000000000000000000001".into(),
             count: 1,
             skipped: 0,
+            skipped_patch: false,
             bytes: 100,
             hashes: Default::default(),
         };
